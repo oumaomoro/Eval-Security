@@ -110,8 +110,17 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 function AuthWrapper() {
   const { user, isLoading, isError } = useAuth();
   const [, setLocation] = useLocation();
+  const currentPath = typeof window !== "undefined" ? window.location.pathname : "/";
+  const isPublicRoute =
+    currentPath === "/" ||
+    currentPath === "/auth" ||
+    currentPath === "/auth/callback" ||
+    currentPath === "/reset-password" ||
+    currentPath.startsWith("/blog");
 
-  if (isLoading) {
+  // Only block with a spinner on protected private routes while checking authentication.
+  // Public pages (Home, Blog, Auth) render instantly without blocking the visitor.
+  if (isLoading && !isPublicRoute) {
     return (
       <div className="h-screen w-screen flex items-center justify-center bg-slate-950">
         <Loader2 className="w-10 h-10 animate-spin text-primary" />

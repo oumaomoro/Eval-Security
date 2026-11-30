@@ -78,7 +78,12 @@ export const contracts = pgTable("contracts", {
  kdpaSpecificAnalysis?: Record<string, string>;
  riskFlags?: string[];
  riskScore?: number;
+ complianceGrade?: string;
  summary?: string;
+ kdpaFindings?: any[];
+ cbkFindings?: any[];
+ keyRisks?: any[];
+ savingsOpportunities?: string[];
  remediationStatus?: 'pending' | 'in_progress' | 'completed' | 'none';
  remediationAddendum?: string;
  legalAlignmentScore?: number;

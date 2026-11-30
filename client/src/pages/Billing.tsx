@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { CheckCircle2, Zap, Crown, Rocket, Loader2, Shield, TrendingUp, AlertTriangle, ShieldCheck, Download } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
+import { getApiUrl } from "@/lib/api-config";
 
 // Contract limits aligned with server/routes.ts enforcement
 const PLANS = [
@@ -83,34 +84,46 @@ export default function Billing() {
 
  const subscribeMutation = useMutation({
  mutationFn: async (planType: string) => {
- const res = await fetch("/api/billing/subscribe", {
+ const res = await fetch(getApiUrl("/api/billing/subscribe"), {
  method: "POST",
  headers: { "Content-Type": "application/json" },
+ credentials: "include",
  body: JSON.stringify({ planType, gateway: selectedGateway }),
  });
- if (!res.ok) throw new Error((await res.json()).message || "Subscription failed");
+ if (!res.ok) {
+   const errData = await res.json().catch(() => ({}));
+   throw new Error(errData.message || "Subscription initialization failed. Please try another payment method.");
+ }
  return res.json();
  },
- onSuccess: (data) => {
- if (data.accessCode && (window as any).PaystackPop) {
- const handler = (window as any).PaystackPop.setup({
- key: import.meta.env.VITE_PAYSTACK_PUBLIC_KEY,
- email: user?.email,
- amount: data.amount,
- access_code: data.accessCode,
- onClose: () => {
- toast({ title: "Checkout Closed", description: "You closed the payment window." });
- },
- callback: (response: any) => {
- toast({ title: "Payment Received", description: "Verifying and upgrading your account..." });
- window.location.href = `/billing?success=true&reference=${response.reference}`;
- }
- });
- handler.openIframe();
- } else if (data.approvalUrl) {
- window.location.href = data.approvalUrl;
- }
- },
+    onSuccess: (data) => {
+      if (data.accessCode && (window as any).PaystackPop && import.meta.env.VITE_PAYSTACK_PUBLIC_KEY) {
+        try {
+          const handler = (window as any).PaystackPop.setup({
+            key: import.meta.env.VITE_PAYSTACK_PUBLIC_KEY,
+            email: user?.email,
+            amount: data.amount,
+            access_code: data.accessCode,
+            onClose: () => {
+              toast({ title: "Checkout Closed", description: "You closed the payment window." });
+            },
+            callback: (response: any) => {
+              toast({ title: "Payment Received", description: "Verifying and upgrading your account..." });
+              window.location.href = `/billing?success=true&reference=${response.reference}`;
+            }
+          });
+          handler.openIframe();
+          return;
+        } catch (popErr) {
+          console.warn("Paystack popup failed, falling back to hosted checkout url", popErr);
+        }
+      }
+      if (data.approvalUrl) {
+        window.location.href = data.approvalUrl;
+      } else if (data.success && data.tier === "free") {
+        toast({ title: "Plan Updated", description: "Free plan activated successfully." });
+      }
+    },
  onError: (err: any) => {
  toast({
  title: "Checkout Error",

@@ -157,7 +157,7 @@ export class BillingService {
  /**
  * SOVEREIGN BILLING ENGINE: Initialize Paystack Transaction
  */
- static async initializePaystackTransaction(email: string, amount: number, callbackUrl: string, metadata: any): Promise<{ approvalUrl: string; reference: string }> {
+ static async initializePaystackTransaction(email: string, amount: number, callbackUrl: string, metadata: any): Promise<{ approvalUrl: string; accessCode?: string; reference: string; amount?: number }> {
  const response = await fetch("https://api.paystack.co/transaction/initialize", {
  method: "POST",
  headers: {
@@ -177,7 +177,9 @@ export class BillingService {
 
  return { 
  approvalUrl: data.data.authorization_url, 
- reference: data.data.reference 
+ accessCode: data.data.access_code,
+ reference: data.data.reference,
+ amount: Math.round(amount * 100)
  };
  }
 }

@@ -203,6 +203,30 @@ export default function Compliance() {
  ))}
  </div>
  )}
+
+                  {audit.findings && Array.isArray(audit.findings) && (audit.findings as any[]).length > 0 && (
+                    <div className="mt-6 pt-4 border-t border-slate-900 space-y-2">
+                      <span className="text-[9px] font-black uppercase tracking-widest text-slate-500">
+                        Audit Findings ({(audit.findings as any[]).length}):
+                      </span>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-2">
+                        {(audit.findings as any[]).slice(0, 4).map((f: any, fIdx: number) => (
+                          <div key={fIdx} className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 text-[10px] space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="font-bold text-slate-200">{f.standard || f.clause || `Finding #${fIdx+1}`}</span>
+                              <Badge variant={f.severity === 'critical' ? 'destructive' : 'outline'} className="text-[8px] h-4 uppercase">
+                                {f.severity || 'Medium'}
+                              </Badge>
+                            </div>
+                            <p className="text-slate-400 font-medium line-clamp-2">{f.issue || f.description || f.finding}</p>
+                            {f.recommendation && (
+                              <p className="text-slate-500 text-[9px] italic line-clamp-1">Rec: {f.recommendation}</p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
  </motion.div>
  ))}
  </div>
