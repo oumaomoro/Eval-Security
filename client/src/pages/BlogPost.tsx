@@ -63,13 +63,36 @@ export default function BlogPost() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 font-sans selection:bg-emerald-500/30">
-      <SEO 
+      <SEO
         title={`${article.title}`}
         description={article.excerpt}
         article={{
           publishedTime: article.date,
           author: article.author.name,
           section: article.category,
+          tags: article.tags,
+        }}
+        structuredData={{
+          "@context": "https://schema.org",
+          "@type": "Article",
+          "headline": article.title,
+          "description": article.excerpt,
+          "author": {
+            "@type": "Person",
+            "name": article.author.name,
+            "jobTitle": article.author.role
+          },
+          "publisher": {
+            "@type": "Organization",
+            "name": "Costloci",
+            "logo": {
+              "@type": "ImageObject",
+              "url": "https://costloci.com/logo.png"
+            }
+          },
+          "datePublished": article.date,
+          "mainEntityOfPage": currentUrl,
+          "keywords": article.tags.join(", ")
         }}
       />
 

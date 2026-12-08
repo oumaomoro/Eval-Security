@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { useMutation } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
@@ -32,6 +33,7 @@ export default function AuthPage() {
   });
   const { toast } = useToast();
   const { user } = useAuth();
+  const [, setLocation] = useLocation();
   const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
@@ -114,16 +116,19 @@ export default function AuthPage() {
  }
  });
 
- const forgotMutation = useMutation({
- mutationFn: async () => {
- const res = await apiRequest("POST", "/api/auth/forgot-password", { email });
- return res.json();
- },
- onSuccess: () => {
- toast({ title: "Reset Link Sent", description: "Check your email for password reset instructions." });
- setMode("login");
- }
- });
+  const forgotMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/auth/forgot-password", { email });
+      return res.json();
+    },
+    onSuccess: () => {
+      toast({ title: "Reset Link Sent", description: "Check your email for password reset instructions." });
+      setMode("login");
+    },
+    onError: (err: any) => {
+      toast({ title: "Reset Request Failed", description: err.message, variant: "destructive" });
+    }
+  });
 
  const magicLinkMutation = useMutation({
  mutationFn: async () => {
@@ -138,7 +143,12 @@ export default function AuthPage() {
  }
  });
 
- if (user) { window.location.href = "/"; return null; }
+  useEffect(() => {
+    if (user) {
+      setLocation("/");
+    }
+  }, [user, setLocation]);
+  if (user) return null;
 
  return (
  <div className="min-h-screen grid grid-cols-1 lg:grid-cols-2 bg-slate-950 font-sans">
@@ -172,8 +182,8 @@ export default function AuthPage() {
 
  <div className="grid grid-cols-2 gap-4 max-w-sm">
  {[
- { stat: "15–30%", label: "Average savings identified" },
- { stat: "80 hrs", label: "Saved per audit cycle" },
+ { stat: "AI + Rules", label: "Contract & fee benchmarking" },
+ { stat: "Minutes", label: "Automated audit turnaround" },
  { stat: "KDPA", label: "Kenya compliance ready" },
  { stat: "AI-first", label: "Instant risk analysis" },
  ].map((item, i) => (

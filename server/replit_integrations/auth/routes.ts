@@ -375,7 +375,7 @@ export function registerAuthRoutes(app: Express): void {
  try {
  const { email } = forgotPasswordSchema.parse(req.body);
  const { error } = await createAuthClientWithIp(req.ip).auth.resetPasswordForEmail(email, {
- redirectTo: `${process.env.FRONTEND_URL}/auth/callback?type=recovery`,
+ redirectTo: `${process.env.FRONTEND_URL || "https://costloci.com"}/auth/callback?type=recovery`,
  });
  if (error) throw error;
  res.json({ message: "Password reset link sent successfully." });
@@ -472,30 +472,82 @@ export function registerAuthRoutes(app: Express): void {
  }
  });
 
- // Reset Password
+  // Reset Password (Verifies recovery JWT then updates password via adminClient)
   app.post("/api/auth/reset-password", async (req: any, res) => {
     try {
       const { password } = resetPasswordSchema.parse(req.body);
+      const authHeader = req.headers.authorization?.replace(/^Bearer\s+/i, "");
       const token =
+        authHeader ||
         req.cookies?.costloci_session ||
-        req.headers.authorization?.replace(/^Bearer\s+/i, "") ||
         (req as any).session?.supabase_token;
 
       if (!token) {
         return res.status(401).json({
-          message: "Auth session missing. Your reset link may have expired. Please request a new one."
+          message: "Recovery session missing or expired. Please request a new password reset link."
         });
       }
 
-      const userClient = createUserClient(token);
-      const { error } = await userClient.auth.updateUser({ password });
-      if (error) throw error;
+      const { data: userData, error: verifyError } = await supabase.auth.getUser(token);
+      if (verifyError || !userData?.user) {
+        return res.status(401).json({
+          message: "Recovery link expired or invalid. Please request a new password reset link."
+        });
+      }
+
+      const { error: updateError } = await adminClient.auth.admin.updateUserById(userData.user.id, {
+        password,
+        email_confirm: true
+      });
+      if (updateError) throw updateError;
+
+      await SOC2Logger.logEvent(req, {
+        userId: userData.user.id,
+        action: "PASSWORD_RESET_SUCCESS",
+        details: `Password updated via recovery token for ${userData.user.email}`
+      }).catch(() => {});
+
       res.json({ message: "Password updated successfully" });
     } catch (err: any) {
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.errors[0].message });
       }
-      res.status(400).json({ message: err.message });
+      res.status(400).json({ message: err.message || "Failed to update password" });
+    }
+  });
+
+  // Verify Email / Recovery Token Hash (PKCE & Modern Supabase Email Links)
+  app.post("/api/auth/verify-otp", async (req: any, res) => {
+    try {
+      const { token_hash, type = "recovery" } = req.body;
+      if (!token_hash) {
+        return res.status(400).json({ message: "Verification token hash required" });
+      }
+      const { data, error } = await supabase.auth.verifyOtp({
+        token_hash: String(token_hash),
+        type: type as any
+      });
+      if (error || !data.session) {
+        return res.status(401).json({ message: error?.message || "Invalid or expired verification link" });
+      }
+
+      cookieHandler.setSessionCookie(res, data.session.access_token);
+      if (req.session) {
+        req.session.supabase_token = data.session.access_token;
+      }
+      if (data.user) {
+        const localUser = await authStorage.getUser(data.user.id).catch(() => null);
+        if (!localUser || !localUser.clientId) {
+          await healUserIdentity(data.user, localUser);
+        }
+      }
+      res.json({
+        success: true,
+        access_token: data.session.access_token,
+        type
+      });
+    } catch (err: any) {
+      res.status(400).json({ message: err.message || "Token verification failed" });
     }
   });
 
@@ -554,9 +606,15 @@ export function registerAuthRoutes(app: Express): void {
  });
 
  // Redirect browser to the frontend application root
+ if (req.query.format === "json") {
+   return res.json({ success: true, access_token: data.session.access_token });
+ }
  return res.redirect(`${frontendUrl}/`);
  } catch (err: any) {
  console.error("[AUTH-DIAG] SSO Callback Error:", err.message);
+ if (req.query.format === "json") {
+   return res.status(401).json({ success: false, message: err.message || "Code exchange failed" });
+ }
  res.redirect(`${frontendUrl}/auth?error=sso_failed`);
  }
  });

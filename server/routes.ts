@@ -44,6 +44,7 @@ import { storageContext } from "./services/storageContext.js";
 import { SOC2Logger } from "./services/SOC2Logger.js";
 
 import { IntelligenceGateway } from "./services/IntelligenceGateway.js";
+import { ContractRuleAnalyzer } from "./services/ContractRuleAnalyzer.js";
 import { cachedCompletion } from "./services/openai.js";
 import { AutonomicEngine } from "./services/AutonomicEngine.js";
 import { CollaborationService } from "./services/CollaborationService.js";
@@ -455,7 +456,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       let analysis: any = {};
       try {
         const response = await cachedCompletion({
-          model: "gpt-4o",
+          model: "gpt-4o-mini",
           messages: [
             {
               role: "system",
@@ -487,42 +488,18 @@ Return valid JSON with EXACTLY these fields:
           ],
           response_format: { type: "json_object" },
         });
-        analysis = JSON.parse(response || "{}");
+        analysis = JSON.parse((response || "{}").replace(/```json|```/g, ""));
+        if (analysis?.status === "sovereign_fallback" || analysis?.riskScore === undefined) {
+          throw new Error("LLM provider unavailable — activating deterministic rule analyzer");
+        }
       } catch (aiError: any) {
-        console.warn("[UPLOAD FALLBACK] Activating Deterministic Sovereign Compliance Engine:", aiError.message);
-        const hasKdpa = /kenya|kdpa|data protection|nrb|office of the data protection/i.test(extractedText);
-        const hasBreach = /breach|incident|72 hours|48 hours|notification/i.test(extractedText);
-        const hasAudit = /audit|inspection|central bank|cbk/i.test(extractedText);
-        const hasLiability = /limitation of liability|indemnif|super-cap/i.test(extractedText);
-
-        const detectedFlags: string[] = [];
-        if (!hasKdpa) detectedFlags.push("Missing explicit Kenya Data Protection Act (KDPA 2019) compliance clause (§25).");
-        if (!hasBreach) detectedFlags.push("Security incident reporting period exceeds statutory 72-hour regulatory mandate (§43).");
-        if (!hasAudit) detectedFlags.push("Missing unrestricted CBK regulatory and independent audit inspection rights.");
-        if (!hasLiability) detectedFlags.push("Standard limitation of liability lacks carve-outs for data breach indemnification.");
-        if (detectedFlags.length === 0) detectedFlags.push("Standard commercial terms verified; quarterly compliance monitoring advised.");
-
-        analysis = {
+        console.warn("[UPLOAD FALLBACK] Deterministic Rule Analyzer active:", aiError.message);
+        analysis = ContractRuleAnalyzer.analyzeContractText(extractedText, {
           vendorName: fallbackVendor,
           productService: inputProduct || "Enterprise Agreement",
           category: inputCategory,
           annualCost: inputAnnualCost || 24000,
-          riskScore: (hasKdpa && hasBreach && hasAudit) ? 22 : (hasKdpa ? 45 : 68),
-          riskFlags: detectedFlags,
-          complianceGrade: (hasKdpa && hasBreach) ? "A" : (hasKdpa ? "B" : "C"),
-          summary: `Automated assessment completed for ${fallbackVendor}. Evaluated for KDPA 2019, CBK Guidelines, and regional cyber resilience standards.`,
-          kdpaFindings: [
-            { section: "KDPA §25", issue: hasKdpa ? "Safeguards verified" : "Missing explicit statutory security safeguards", severity: hasKdpa ? "low" : "critical", recommendation: "Incorporate Section 25 data processor covenants." },
-            { section: "KDPA §43", issue: hasBreach ? "Notification SLA present" : "Breach disclosure exceeds statutory window", severity: hasBreach ? "low" : "high", recommendation: "Enforce 24-hour internal escalation window." }
-          ],
-          cbkFindings: [
-            { section: "CBK §4.3", issue: hasAudit ? "Audit rights preserved" : "Restricted right to inspect cloud infrastructure", severity: hasAudit ? "low" : "high", recommendation: "Insert Central Bank of Kenya unrestricted audit access clause." }
-          ],
-          savingsOpportunities: [
-            "Renegotiate auto-renewal escalation clause to cap increases at 3% CPI",
-            "Consolidate redundant cloud security licensing tiers"
-          ]
-        };
+        });
       }
 
       const finalVendor = (analysis.vendorName && !analysis.vendorName.includes("Unknown")) ? analysis.vendorName : fallbackVendor;
@@ -546,6 +523,9 @@ Return valid JSON with EXACTLY these fields:
         intelligenceAnalysis: {
           riskScore: finalScore,
           complianceGrade: analysis.complianceGrade || (finalScore < 30 ? "A" : finalScore < 60 ? "B" : "C"),
+          extractedDates: analysis.extractedDates || undefined,
+          slaMetrics: analysis.slaMetrics || undefined,
+          dataPrivacy: analysis.dataPrivacy || undefined,
           riskFlags: finalFlags,
           summary: analysis.summary || `Compliance Grade: ${analysis.complianceGrade || "B"} | Risk Score: ${finalScore}`,
           kdpaFindings: Array.isArray(analysis.kdpaFindings) ? analysis.kdpaFindings : [],
@@ -630,10 +610,10 @@ Return valid JSON with EXACTLY these fields:
             }))),
           ],
           complianceByStandard: {
-            KDPA: Math.max(60, 95 - (finalFlags.length * 5)),
-            GDPR: 85,
-            CBK: 80,
-            ISO27001: 90
+            KDPA: Math.max(35, 100 - (Array.isArray(analysis.kdpaFindings) ? analysis.kdpaFindings.length * 20 : finalFlags.length * 10)),
+            CBK: Math.max(40, 100 - (Array.isArray(analysis.cbkFindings) ? analysis.cbkFindings.length * 22 : finalFlags.length * 8)),
+            GDPR: Math.max(45, 100 - finalScore),
+            ISO27001: Math.max(50, 100 - Math.round(finalScore * 0.8))
           },
           executiveSummary: `Automated legal analysis conducted for ${finalVendor} agreement under Kenya Data Protection Act (KDPA 2019) and regional security standards.`
         });
@@ -740,7 +720,7 @@ Return valid JSON with EXACTLY these fields:
             let analysis: any = {};
             try {
               const response = await cachedCompletion({
-                model: "gpt-4o",
+                model: "gpt-4o-mini",
                 messages: [
                   {
                     role: "system",
@@ -752,19 +732,17 @@ Analyze the contract text and return JSON with exactly these fields:
                 ],
                 response_format: { type: "json_object" },
               });
-              analysis = JSON.parse(response || "{}");
+              analysis = JSON.parse((response || "{}").replace(/```json|```/g, ""));
+              if (analysis?.status === "sovereign_fallback" || analysis?.riskScore === undefined) {
+                throw new Error("LLM unavailable — using deterministic rule analyzer");
+              }
             } catch {
-              const hasKdpa = /kenya|kdpa|data protection/i.test(extractedText);
-              analysis = {
+              analysis = ContractRuleAnalyzer.analyzeContractText(extractedText, {
                 vendorName: fallbackVendor,
                 productService: "Enterprise Service",
                 category: "Cloud Infrastructure",
                 annualCost: 28000,
-                riskScore: hasKdpa ? 35 : 62,
-                riskFlags: hasKdpa ? ["KDPA alignment verified"] : ["Missing explicit KDPA 2019 Section 25 clause", "Standard breach notification exceeds 72 hours"],
-                complianceGrade: hasKdpa ? "A" : "C",
-                summary: `Automated assessment completed for ${fallbackVendor}.`
-              };
+              });
             }
 
             const finalVendor = (analysis.vendorName && !analysis.vendorName.includes("Unknown")) ? analysis.vendorName : fallbackVendor;
@@ -785,7 +763,13 @@ Analyze the contract text and return JSON with exactly these fields:
               intelligenceAnalysis: {
                 riskScore: finalScore,
                 complianceGrade: analysis.complianceGrade || "B",
+                extractedDates: analysis.extractedDates || undefined,
+                slaMetrics: analysis.slaMetrics || undefined,
+                dataPrivacy: analysis.dataPrivacy || undefined,
                 riskFlags: finalFlags,
+                kdpaFindings: Array.isArray(analysis.kdpaFindings) ? analysis.kdpaFindings : [],
+                cbkFindings: Array.isArray(analysis.cbkFindings) ? analysis.cbkFindings : [],
+                savingsOpportunities: Array.isArray(analysis.savingsOpportunities) ? analysis.savingsOpportunities : [],
                 summary: analysis.summary || `Compliance Grade: ${analysis.complianceGrade || "B"} | Risk Score: ${finalScore}`
               },
             }, userId);
@@ -896,7 +880,7 @@ Analyze the contract text and return JSON with exactly these fields:
 
  try {
  const responseText = await IntelligenceGateway.createCompletion({
- model: "gpt-4o",
+ model: "gpt-4o-mini",
  messages: [
  { role: "system", content: "Perform a deep KDPA/POPIA compliance analysis for this vendor contract. Return JSON with fields: riskScore, complianceGrade, riskFlags, summary, kdpaCompliant." },
  { role: "user", content: `Vendor: ${contract.vendorName}, Category: ${contract.category}, Cost: ${contract.annualCost}` },
@@ -904,19 +888,22 @@ Analyze the contract text and return JSON with exactly these fields:
  response_format: { type: "json_object" },
  });
 
- analysis = JSON.parse(responseText || "{}");
+ analysis = JSON.parse((responseText || "{}").replace(/```json|```/g, ""));
+ if (analysis?.status === "sovereign_fallback" || analysis?.riskScore === undefined) {
+   throw new Error("LLM unavailable — using deterministic rule analyzer");
+ }
  } catch (aiErr: any) {
- console.warn(`[CONTRACT-ANALYZE] AI unavailable, activating Sovereign Fallback: ${aiErr.message}`);
- analysisSource = "sovereign_fallback";
- // Structured sovereign fallback — deterministic rules-based assessment
- analysis = {
- riskScore: 55,
- complianceGrade: "B",
- kdpaCompliant: true,
- riskFlags: ["AI analysis pending — review manually for KDPA §25 data residency"],
- summary: `Sovereign rules-based assessment for ${contract.vendorName}. Full AI analysis will run when providers are available.`,
- source: "sovereign_fallback"
- };
+ console.warn(`[CONTRACT-ANALYZE] Deterministic analyzer active: ${aiErr.message}`);
+ analysisSource = "deterministic_rules";
+ analysis = ContractRuleAnalyzer.analyzeContractText(
+   `${contract.intelligenceAnalysis?.summary || ""} ${Array.isArray(contract.intelligenceAnalysis?.riskFlags) ? contract.intelligenceAnalysis.riskFlags.join(" ") : ""}`,
+   {
+     vendorName: contract.vendorName,
+     productService: contract.productService || undefined,
+     category: contract.category || undefined,
+     annualCost: contract.annualCost || 24000,
+   }
+ );
  }
 
  const updated = await storage.updateContract(id, { intelligenceAnalysis: analysis });
@@ -958,7 +945,7 @@ Analyze the contract text and return JSON with exactly these fields:
       let result: any = null;
       try {
         const responseText = await IntelligenceGateway.createCompletion({
-          model: "gpt-4o",
+          model: "gpt-4o-mini",
           messages: [
             { 
               role: "system", 
@@ -969,7 +956,10 @@ Analyze the contract text and return JSON with exactly these fields:
           response_format: { type: "json_object" },
         });
         if (responseText) {
-          result = JSON.parse(responseText);
+          const parsedRem = JSON.parse(responseText.replace(/```json|```/g, ""));
+          if (parsedRem && parsedRem.status !== "sovereign_fallback" && parsedRem.suggestedText) {
+            result = parsedRem;
+          }
         }
       } catch (aiErr: any) {
         console.warn("[CLAUSE-REMEDIATE] IntelligenceGateway fallback activated:", aiErr.message);
@@ -1043,11 +1033,24 @@ Analyze the contract text and return JSON with exactly these fields:
  response_format: { type: "json_object" },
  });
 
- const analysis = JSON.parse(response || "{}");
+ let analysis: any = {};
+ try {
+   analysis = JSON.parse((response || "{}").replace(/```json|```/g, ""));
+ } catch {}
+ if (analysis?.status === "sovereign_fallback" || analysis?.overallScore === undefined) {
+   const contractText = `${contract.intelligenceAnalysis?.summary || ""} ${(contract.intelligenceAnalysis?.riskFlags || []).join(" ")}`;
+   const cmp = ContractRuleAnalyzer.compareClauses(contractText, "KDPA s25 technical safeguards, 72h breach notice, CBK right to audit, GDPR Art 28", contract.category || "Security");
+   analysis = {
+     overallScore: cmp.similarityScore,
+     clauseAnalysis: { category: contract.category, deviationSeverity: cmp.deviationSeverity, complianceImpact: cmp.complianceImpact },
+     missingClauses: cmp.missingProvisions,
+     keyRecommendations: [cmp.suggestedImprovements],
+   };
+ }
  const comparison = await storage.createContractComparison({
  contractId: id,
  comparisonType,
- overallScore: analysis.overallScore || 82,
+ overallScore: analysis.overallScore,
  clauseAnalysis: analysis.clauseAnalysis || {},
  missingClauses: analysis.missingClauses || [],
  keyRecommendations: analysis.keyRecommendations || [],
@@ -1060,17 +1063,20 @@ Analyze the contract text and return JSON with exactly these fields:
  try {
  const id = Number(req.params.id);
  const { standards } = api.contracts.comparisons.multi.input.parse(req.body);
+ const contract = await storage.getContract(id);
+ const contractSummary = `${contract?.intelligenceAnalysis?.summary || ""} ${(contract?.intelligenceAnalysis?.riskFlags || []).join(" ")}`;
  const results = await Promise.all(
- standards.map((std) =>
- storage.createContractComparison({
- contractId: id,
- comparisonType: std,
- overallScore: 80 + Math.floor(Math.random() * 15),
- clauseAnalysis: { standard: std, status: "Analyzed" } as any,
- missingClauses: [],
- keyRecommendations: [`Align with ${std} requirements`],
+ standards.map((std) => {
+   const cmp = ContractRuleAnalyzer.compareClauses(contractSummary, `${std} security safeguards, 72-hour breach reporting, audit access, encryption`, std);
+   return storage.createContractComparison({
+     contractId: id,
+     comparisonType: std,
+     overallScore: cmp.similarityScore,
+     clauseAnalysis: { standard: std, status: cmp.deviationSeverity === "minor" ? "Aligned" : "Gaps Detected", complianceImpact: cmp.complianceImpact } as any,
+     missingClauses: cmp.missingProvisions,
+     keyRecommendations: [cmp.suggestedImprovements],
+   });
  })
- )
  );
  res.status(201).json(results);
  } catch { res.status(500).json({ message: "Multi-comparison failed" }); }
@@ -1203,30 +1209,64 @@ Analyze the contract text and return JSON with exactly these fields:
  response_format: { type: "json_object" }
  });
 
- const analysis = JSON.parse(response || '{"results":[]}');
- const resultsMap = new Map<number, any>(analysis.results.map((r: any) => [r.id, r]));
+ let parsedAudit: any = {};
+ try { parsedAudit = JSON.parse((response || '{"results":[]}').replace(/```json|```/g, "")); } catch {}
+ const hasAiResults = parsedAudit?.status !== "sovereign_fallback" && Array.isArray(parsedAudit?.results) && parsedAudit.results.length > 0;
+ const resultsMap = new Map<number, any>(hasAiResults ? parsedAudit.results.map((r: any) => [Number(r.id), r]) : []);
 
  for (const rule of ruleset.rules) {
- const aiResult = resultsMap.get(Number(rule.id));
- findings.push({
- id: rule.id,
- requirement: rule.requirement,
- description: rule.description,
- severity: rule.severity,
- status: aiResult?.status || "non_compliant",
- evidence: aiResult?.evidence || "AI could not definitively verify compliance during sovereign scan.",
- jurisdiction: standard,
- category: standard,
- });
+   const aiResult = resultsMap.get(Number(rule.id));
+   if (aiResult) {
+     findings.push({
+       id: rule.id,
+       requirement: rule.requirement,
+       description: rule.description,
+       severity: rule.severity,
+       status: aiResult.status || "non_compliant",
+       evidence: aiResult.evidence || "Verified during compliance scan.",
+       jurisdiction: standard,
+       category: standard,
+     });
+   } else {
+     // Deterministic evaluation against contract text/analysis
+     const evalCheck = ContractRuleAnalyzer.compareClauses(contractText, rule.requirement + " " + (rule.description || ""), standard);
+     const isAligned = contracts.length > 0 && evalCheck.similarityScore >= 45;
+     findings.push({
+       id: rule.id,
+       requirement: rule.requirement,
+       description: rule.description,
+       severity: rule.severity,
+       status: isAligned ? "compliant" : "non_compliant",
+       evidence: contracts.length === 0
+         ? "No contracts ingested yet to satisfy requirement."
+         : isAligned
+         ? `Verified in uploaded contract intelligence (${evalCheck.similarityScore}% match).`
+         : `Gap detected: ${evalCheck.missingProvisions[0] || rule.requirement}.`,
+       recommendation: evalCheck.suggestedImprovements,
+       jurisdiction: standard,
+       category: standard,
+     });
+   }
  }
  }
  }
 
- const score = Math.round((findings.filter((f) => f.status === "compliant").length / Math.max(findings.length, 1)) * 100);
+ const score = findings.length > 0
+   ? Math.round((findings.filter((f) => f.status === "compliant").length / findings.length) * 100)
+   : 0;
+
+ const complianceByStandard: Record<string, number> = {};
+ for (const std of scope.standards) {
+   const stdFindings = findings.filter((f) => f.jurisdiction === std || f.category === std);
+   if (stdFindings.length > 0) {
+     complianceByStandard[std] = Math.round((stdFindings.filter((f) => f.status === "compliant").length / stdFindings.length) * 100);
+   }
+ }
 
  await storage.updateComplianceAudit(audit.id, {
  status: "completed",
  findings,
+ complianceByStandard,
  overallComplianceScore: score,
  } as any);
 
@@ -1258,9 +1298,9 @@ Analyze the contract text and return JSON with exactly these fields:
  const monitoring = contracts.map((c) => ({
  contractId: c.id,
  vendorName: c.vendorName,
- complianceScore: 85 + Math.floor(Math.random() * 12),
+ complianceScore: Math.max(0, Math.min(100, 100 - (Number((c.intelligenceAnalysis as any)?.riskScore) || 35))),
  lastAudit: new Date().toISOString(),
- status: "optimal",
+ status: (Number((c.intelligenceAnalysis as any)?.riskScore) || 35) > 65 ? "attention_required" : "compliant",
  }));
  res.json(monitoring);
  } catch { res.status(500).json({ message: "Monitoring failed" }); }
@@ -1783,7 +1823,7 @@ Analyze the contract text and return JSON with exactly these fields:
  console.log(`[ADDIN] Triggering high-fidelity scan for Word document snippet...`);
 
  const response = await IntelligenceGateway.createCompletion({
- model: "gpt-4o",
+ model: "gpt-4o-mini",
  messages: [
  { 
  role: "system", 

@@ -1,9 +1,11 @@
 import { storage } from "../storage.js";
 import { SOC2Logger } from "./SOC2Logger.js";
 
-export const PAYPAL_API_BASE = process.env.NODE_ENV === "production"
+export const PAYPAL_API_BASE = process.env.PAYPAL_MODE === "sandbox"
+ ? "https://api-m.sandbox.paypal.com"
+ : (process.env.NODE_ENV === "production" || process.env.PAYPAL_MODE === "live"
  ? "https://api-m.paypal.com"
- : "https://api-m.sandbox.paypal.com";
+ : "https://api-m.sandbox.paypal.com");
 
 export const PLANS = {
  starter: process.env.PAYPAL_STARTER_PLAN_ID || "P-STARTER",
@@ -138,8 +140,8 @@ export class BillingService {
  brand_name: "Costloci Enterprise",
  shipping_preference: "NO_SHIPPING",
  user_action: "SUBSCRIBE_NOW",
- return_url: `${process.env.FRONTEND_URL}/billing?success=true`,
- cancel_url: `${process.env.FRONTEND_URL}/billing?cancel=true`,
+ return_url: `${process.env.FRONTEND_URL || "https://costloci.com"}/billing?success=true`,
+ cancel_url: `${process.env.FRONTEND_URL || "https://costloci.com"}/billing?cancel=true`,
  },
  }),
  });

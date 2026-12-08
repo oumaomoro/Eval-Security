@@ -30,9 +30,40 @@ export function AuthCallback() {
 
       const type = searchParams.get("type") || hashParams.get("type");
 
-      // ── FLOW 1: Implicit (Hash-based) — Tokens in URL hash ──────────
-      const accessToken = hashParams.get("access_token");
+      // ── FLOW 1: Token Hash (Supabase Email / Recovery links) ──────────
+      const tokenHash = searchParams.get("token_hash") || hashParams.get("token_hash");
+      if (tokenHash) {
+        try {
+          const res = await fetch(getApiUrl("/api/auth/verify-otp"), {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ token_hash: tokenHash, type: type || "recovery" }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.access_token) {
+            if (type === "recovery") {
+              sessionStorage.setItem("recovery_token", data.access_token);
+              window.location.replace("/reset-password");
+              return;
+            }
+            window.location.replace("/");
+            return;
+          }
+          window.location.replace(`/auth?error=otp_expired&error_description=${encodeURIComponent(data.message || "Reset link expired")}`);
+          return;
+        } catch {
+          window.location.replace("/auth?error=network");
+          return;
+        }
+      }
+
+      // ── FLOW 2: Implicit (Hash-based) — Tokens in URL hash ──────────
+      const accessToken = hashParams.get("access_token") || searchParams.get("access_token");
       if (accessToken) {
+        if (type === "recovery") {
+          sessionStorage.setItem("recovery_token", accessToken);
+        }
         try {
           const res = await fetch(getApiUrl("/api/auth/session"), {
             method: "POST",
@@ -49,27 +80,36 @@ export function AuthCallback() {
             window.location.replace("/");
             return;
           }
-          console.error("[AuthCallback] Session exchange failed:", await res.text());
+          if (type === "recovery") {
+            // Token is already saved in sessionStorage for Bearer submission
+            window.location.replace("/reset-password");
+            return;
+          }
           window.location.replace("/auth?error=session_failed");
           return;
         } catch (error) {
           console.error("[AuthCallback] Network error on session exchange:", error);
+          if (type === "recovery") {
+            window.location.replace("/reset-password");
+            return;
+          }
           window.location.replace("/auth?error=network");
           return;
         }
       }
 
-      // ── FLOW 2: PKCE (Code-based) ────────────────────────────
+      // ── FLOW 3: PKCE (Code-based) ────────────────────────────
       const code = searchParams.get("code") || hashParams.get("code");
       if (code) {
         try {
-          const res = await fetch(getApiUrl(`/api/auth/callback?code=${encodeURIComponent(code)}`), {
+          const res = await fetch(getApiUrl(`/api/auth/callback?code=${encodeURIComponent(code)}&format=json`), {
             method: "GET",
             credentials: "include",
           });
-
-          if (res.ok || res.redirected) {
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data?.access_token) {
             if (type === "recovery") {
+              sessionStorage.setItem("recovery_token", data.access_token);
               window.location.replace("/reset-password");
               return;
             }
@@ -77,7 +117,7 @@ export function AuthCallback() {
             return;
           }
           console.error("[AuthCallback] Code exchange failed:", res.status);
-          window.location.replace("/auth?error=code_exchange_failed");
+          window.location.replace(`/auth?error=${type === "recovery" ? "otp_expired" : "code_exchange_failed"}`);
           return;
         } catch (error) {
           console.error("[AuthCallback] Network error on code exchange:", error);
@@ -86,13 +126,11 @@ export function AuthCallback() {
         }
       }
 
-      // If recovery type was specified with tokens/cookies already present
       if (type === "recovery") {
         window.location.replace("/reset-password");
         return;
       }
 
-      // Fallback
       console.warn("[AuthCallback] No recognized auth params. Redirecting to /auth.");
       window.location.replace("/auth");
     };

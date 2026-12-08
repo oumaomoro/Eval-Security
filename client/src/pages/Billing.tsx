@@ -10,6 +10,7 @@ import { CheckCircle2, Zap, Crown, Rocket, Loader2, Shield, TrendingUp, AlertTri
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { getApiUrl } from "@/lib/api-config";
+import { queryClient } from "@/lib/queryClient";
 
 // Contract limits aligned with server/routes.ts enforcement
 const PLANS = [
@@ -43,7 +44,7 @@ const PLANS = [
  name: "Enterprise Gold",
  price: 999,
  contractLimit: Infinity,
- features: ["Unlimited Contracts", "Autonomic Self-Healing", "ROI Auditing", "24/7 Concierge"],
+ features: ["Unlimited Contracts", "Automated Clause Redlining", "ROI Auditing", "24/7 Concierge"],
  icon: Crown,
  },
 ];
@@ -53,24 +54,78 @@ export default function Billing() {
  const { toast } = useToast();
  const [, setLocation] = useLocation();
 
- useEffect(() => {
- const params = new URLSearchParams(window.location.search);
- if (params.get("success") === "true") {
- toast({
- title: "Payment Successful",
- description: "Your account has been upgraded. It may take a moment for the status to reflect.",
- });
- window.history.replaceState({}, "", window.location.pathname);
- } else if (params.get("canceled") === "true") {
- toast({
- title: "Payment Canceled",
- description: "Your checkout session was canceled.",
- variant: "destructive"
- });
- window.history.replaceState({}, "", window.location.pathname);
- }
- }, [toast]);
+  useEffect(() => {
+    const verifyCheckoutReturn = async () => {
+      const params = new URLSearchParams(window.location.search);
+      const isSuccess = params.get("success") === "true";
+      const isCanceled = params.get("canceled") === "true" || params.get("cancel") === "true";
+      const reference = params.get("reference") || params.get("trxref");
+      const subscriptionId = params.get("subscription_id");
 
+      if (reference) {
+        try {
+          const res = await fetch(getApiUrl("/api/billing/verify-paystack"), {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ reference }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.success) {
+            toast({ title: "Paystack Payment Verified", description: `Account upgraded to ${String(data.tier).toUpperCase()} tier.` });
+            queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
+            queryClient.invalidateQueries({ queryKey: ["/api/billing/telemetry"] });
+          } else {
+            toast({ title: "Payment Verification Notice", description: data.message || "Payment is still processing.", variant: "destructive" });
+          }
+        } catch {
+          toast({ title: "Verification Pending", description: "Your Paystack payment is being confirmed." });
+        }
+        window.history.replaceState({}, "", window.location.pathname);
+        return;
+      }
+
+      if (subscriptionId) {
+        try {
+          const res = await fetch(getApiUrl("/api/billing/sync-subscription"), {
+            method: "POST",
+            credentials: "include",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ subscriptionId }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.success) {
+            toast({ title: "PayPal Subscription Active", description: `Account upgraded to ${String(data.tier).toUpperCase()} tier.` });
+            queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
+            queryClient.invalidateQueries({ queryKey: ["/api/billing/telemetry"] });
+          } else {
+            toast({ title: "PayPal Sync Notice", description: data.message || "Subscription pending activation." });
+          }
+        } catch {
+          toast({ title: "PayPal Confirmation Pending", description: "Subscription will activate shortly." });
+        }
+        window.history.replaceState({}, "", window.location.pathname);
+        return;
+      }
+
+      if (isSuccess) {
+        toast({
+          title: "Payment Successful",
+          description: "Your account upgrade is active.",
+        });
+        queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
+        window.history.replaceState({}, "", window.location.pathname);
+      } else if (isCanceled) {
+        toast({
+          title: "Payment Canceled",
+          description: "Your checkout session was canceled.",
+          variant: "destructive"
+        });
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+    };
+    verifyCheckoutReturn();
+  }, [toast]);
  const { data: telemetry, isLoading: loadingTelemetry } = useQuery<any[]>({
  queryKey: ["/api/billing/telemetry"],
  });

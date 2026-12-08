@@ -22,7 +22,7 @@ export default function Benchmarking() {
  <h1 className="text-2xl font-black tracking-tight text-white uppercase italic">Cost Optimization Center</h1>
  <div className="flex items-center gap-2">
  <Badge variant="outline" className="bg-emerald-500/10 border-emerald-500/20 text-emerald-400">
- LIVE MARKET INTELLIGENCE
+ MARKET BENCHMARKS
  </Badge>
  </div>
  </div>
@@ -38,15 +38,15 @@ export default function Benchmarking() {
  <BarChart3 className="w-10 h-10 text-emerald-400 drop-shadow-[0_0_15px_rgba(16,185,129,0.5)]" />
  </div>
  <div className="flex-1 text-center md:text-left">
- <h2 className="text-2xl font-black text-white italic tracking-tight mb-2 uppercase">Autonomous Pricing Intelligence</h2>
+ <h2 className="text-2xl font-black text-white italic tracking-tight mb-2 uppercase">Vendor Rate Benchmarking</h2>
  <p className="text-slate-400 max-w-2xl text-sm font-medium leading-relaxed">
  Leveraging AI-driven market research and regional contract telemetry to provide high-fidelity pricing benchmarks. 
  Continuous, real-time ingestion ensures spend is optimized for the local landscape.
  </p>
  </div>
  <div className="flex items-center gap-6 divide-x divide-white/5 pl-4 overflow-hidden">
- <BenchmarkKPI label="Data Points" value="8.4k" />
- <BenchmarkKPI label="Conf. Score" value="98%" />
+ <BenchmarkKPI label="Categories" value={String(benchmarks?.length || 0)} />
+ <BenchmarkKPI label="Peer Vendors" value={String((benchmarks || []).reduce((s: number, b: any) => s + (Number(b.sampleSize) || 1), 0))} />
  </div>
  </div>
  </div>

@@ -2,22 +2,24 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
-import { TrendingDown, TrendingUp, BarChart3, Info, Globe, Target } from "lucide-react";
-import { motion } from "framer-motion";
+import { BarChart3, Globe, Target } from "lucide-react";
+import { getApiUrl } from "@/lib/api-config";
 
 interface MarketBenchmarkProps {
- contractId: number;
+  contractId: number;
 }
 
 export function MarketBenchmark({ contractId }: MarketBenchmarkProps) {
- const { data: benchmark, isLoading } = useQuery({
- queryKey: [`/api/contracts/${contractId}/benchmarking`],
- queryFn: async () => {
- const res = await fetch(`/api/contracts/${contractId}/benchmarking`);
- if (!res.ok) throw new Error("Failed to fetch market intelligence");
- return res.json();
- }
- });
+  const { data: benchmark, isLoading } = useQuery({
+    queryKey: [`/api/contracts/${contractId}/benchmarking`],
+    queryFn: async () => {
+      const res = await fetch(getApiUrl(`/api/contracts/${contractId}/benchmarking`), {
+        credentials: "include",
+      });
+      if (!res.ok) throw new Error("Failed to fetch market intelligence");
+      return res.json();
+    }
+  });
 
  if (isLoading) return <div className="h-64 animate-pulse bg-slate-900/50 rounded-3xl border border-slate-800" />;
  if (!benchmark) return null;
@@ -101,12 +103,12 @@ export function MarketBenchmark({ contractId }: MarketBenchmarkProps) {
  <Target className="w-5 h-5 text-cyan-500" />
  </div>
  <div>
- <h4 className="text-sm font-bold text-slate-200 mb-1">Market Foresight</h4>
+ <h4 className="text-sm font-bold text-slate-200 mb-1">Market Comparison Summary</h4>
  <p className="text-xs text-slate-400 leading-relaxed italic">
- Costloci's autonomic engine suggests that current market trends for {benchmark.category} are shifting toward {benchmark.marketAverages.termMonths}-month cycles.
+ Market benchmark records for {benchmark.category} indicate a typical duration of {benchmark.marketAverages.termMonths}-month cycles.
  {potentialSavings > 0 
  ? ` Negotiating toward the market average of $${benchmark.marketAverages.annualCost.toLocaleString()} could realize $${potentialSavings.toLocaleString()} in annual optimization.` 
- : " Your current agreement holds a premium competitive stance relative to recent industry peer ingestions."}
+ : " Your current agreement pricing is competitive relative to peer benchmarks."}
  </p>
  </div>
  </div>

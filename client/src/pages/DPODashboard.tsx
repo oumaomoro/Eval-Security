@@ -448,7 +448,7 @@ export default function DPODashboard() {
  </CardContent>
  </Card>
 
- {/* Neural Redline Efficiency Panel */}
+ {/* Clause Remediation Efficiency Panel */}
  <Card className="bg-gradient-to-br from-slate-900/60 to-indigo-900/20 border-indigo-500/20 backdrop-blur-3xl shadow-xl overflow-hidden">
  <CardHeader className="pb-2">
  <CardTitle className="text-xl font-bold flex items-center gap-3">

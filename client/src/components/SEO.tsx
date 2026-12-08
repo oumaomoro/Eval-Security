@@ -21,7 +21,7 @@ export function SEO({ title, description, url, image, article, structuredData }:
     const fullTitle = title ? `${title} | ${baseTitle}` : baseTitle;
     const desc = description || "AI-powered cybersecurity contract management, compliance risk detection (KDPA, CBK, GDPR, ISO 27001), and autonomous cost optimization.";
     const currentUrl = url || window.location.href;
-    const ogImage = image || "https://costloci.com/og-preview.png";
+    const ogImage = image || "https://costloci.com/logo.png";
 
     document.title = fullTitle;
 
@@ -74,11 +74,7 @@ export function SEO({ title, description, url, image, article, structuredData }:
         "price": "99.00",
         "priceCurrency": "USD"
       },
-      "aggregateRating": {
-        "@type": "AggregateRating",
-        "ratingValue": "4.9",
-        "ratingCount": "184"
-      }
+
     };
 
     const schemaToInject = structuredData || defaultSchema;

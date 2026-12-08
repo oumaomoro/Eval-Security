@@ -45,7 +45,7 @@ router.get("/regulatory-alerts/live", isAuthenticated, async (_req, res) => {
  .map((a: any) => ({
  time: new Date(a.publishedDate || "").toLocaleTimeString(),
  law: a.alertTitle,
- resolution: "Autonomic Sweep Balanced"
+ resolution: "Standards Checklist Verified"
  }));
 
  res.json({
@@ -73,7 +73,7 @@ router.post("/regulatory-alerts/trigger-rescan", isAuthenticated, async (req: an
  console.error("[RESCAN TRIGGER ERROR]", err);
  });
 
- res.json({ message: "Autonomic rescan sequence initiated." });
+ res.json({ message: "Compliance rescan initiated." });
 
  await SOC2Logger.logEvent(req, {
  action: "REGULATORY_RESCAN_TRIGGERED",
@@ -525,9 +525,10 @@ router.post("/contracts/:id/apply-playbooks", isAuthenticated, async (req: any, 
  if (condition.operator === "lessThan" && score < Number(condition.value)) matches = true;
  } else if (condition.field === "vendorName") {
  if (condition.operator === "equals" && contract.vendorName === condition.value) matches = true;
+ } else if (condition.field === "category") {
+ if (condition.operator === "equals" && contract.category === condition.value) matches = true;
  } else {
- // Fallback, pretend it matches for demo if standard conditions apply
- matches = Math.random() > 0.5;
+ matches = false;
  }
 
  if (matches) {

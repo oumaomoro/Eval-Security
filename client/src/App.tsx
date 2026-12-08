@@ -88,6 +88,9 @@ function PrivateRouter() {
           <Route path="/admin" component={AdminDashboard} />
           <Route path="/governance" component={GovernanceStudio} />
           <Route path="/governance-studio" component={GovernanceStudio} />
+          <Route path="/auth" component={AuthPage} />
+          <Route path="/auth/callback" component={AuthCallback} />
+          <Route path="/reset-password" component={ResetPassword} />
           <Route path="/blog" component={Blog} />
           <Route path="/blog/:slug" component={BlogPost} />
           <Route component={NotFound} />
@@ -106,6 +109,24 @@ function AnalyticsWrapper() {
 
 import { useLocation } from "wouter";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+
+
+function RedirectToAuth() {
+  const [, setLocation] = useLocation();
+  React.useEffect(() => {
+    const path = window.location.pathname;
+    if (
+      path !== "/" &&
+      path !== "/reset-password" &&
+      path !== "/auth" &&
+      path !== "/auth/callback" &&
+      !path.startsWith("/blog")
+    ) {
+      setLocation("/auth");
+    }
+  }, [setLocation]);
+  return <LandingPage />;
+}
 
 function AuthWrapper() {
   const { user, isLoading, isError } = useAuth();
@@ -138,24 +159,7 @@ function AuthWrapper() {
         <Route path="/reset-password" component={ResetPassword} />
         <Route path="/blog" component={Blog} />
         <Route path="/blog/:slug" component={BlogPost} />
-        {/* Redirect unknown routes to Landing on auth-fail */}
-        <Route component={() => {
-          // If trying to access protected route while unauth, go to /auth
-          const path = window.location.pathname;
-          if (
-            path !== "/" &&
-            path !== "/reset-password" &&
-            path !== "/auth" &&
-            path !== "/auth/callback" &&
-            !path.startsWith("/blog")
-          ) {
-            React.useEffect(() => {
-              setLocation("/auth");
-            }, []);
-            return null;
-          }
-          return <LandingPage />;
-        }} />
+        <Route component={RedirectToAuth} />
       </Switch>
     );
   }

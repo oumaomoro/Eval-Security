@@ -3,6 +3,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import { storage } from "../storage.js";
 import { createHash } from "crypto";
+import { ContractRuleAnalyzer } from "./ContractRuleAnalyzer.js";
 
 /**
  * SOVEREIGN INTELLIGENCE GATEWAY: Sovereign Intelligence Layer
@@ -27,10 +28,26 @@ export class IntelligenceGateway {
  }> = {
  deepseek: { failures: 0, state: 'CLOSED', nextAttempt: 0, requestInProgress: false },
  openai: { failures: 0, state: 'CLOSED', nextAttempt: 0, requestInProgress: false },
+ gemini: { failures: 0, state: 'CLOSED', nextAttempt: 0, requestInProgress: false },
  anthropic: { failures: 0, state: 'CLOSED', nextAttempt: 0, requestInProgress: false },
  huggingface: { failures: 0, state: 'CLOSED', nextAttempt: 0, requestInProgress: false },
  local: { failures: 0, state: 'CLOSED', nextAttempt: 0, requestInProgress: false }
  };
+
+ private static getOrInitCB(provider: string) {
+   if (!this.circuitBreaker[provider]) {
+     this.circuitBreaker[provider] = { failures: 0, state: 'CLOSED', nextAttempt: 0, requestInProgress: false };
+   }
+   return this.circuitBreaker[provider];
+ }
+
+ private static resolveBudgetModel(requestedModel: string): string {
+   if (process.env.USE_PREMIUM_GPT4O === "true") return requestedModel;
+   if (requestedModel === "gpt-4o" || requestedModel === "gpt-4-turbo") {
+     return process.env.OPENAI_DEFAULT_MODEL || "gpt-4o-mini";
+   }
+   return requestedModel;
+ }
 
  // Lazy Key Accessors
  private static get openaiKey() { return process.env.AI_INTEGRATIONS_OPENAI_API_KEY || process.env.OPENAI_API_KEY || "missing"; }
@@ -40,7 +57,7 @@ export class IntelligenceGateway {
  private static get hfToken() { return process.env.HF_TOKEN || "missing"; }
 
  private static isProviderAvailable(provider: string): boolean {
- const cb = this.circuitBreaker[provider];
+ const cb = this.getOrInitCB(provider);
  const now = Date.now();
 
  if (cb.state === 'OPEN') {
@@ -67,7 +84,7 @@ export class IntelligenceGateway {
  }
 
  private static async recordFailure(provider: string) {
- const cb = this.circuitBreaker[provider];
+ const cb = this.getOrInitCB(provider);
  cb.requestInProgress = false;
  cb.failures += 1;
  
@@ -96,7 +113,7 @@ export class IntelligenceGateway {
  }
 
  private static recordSuccess(provider: string) {
- const cb = this.circuitBreaker[provider];
+ const cb = this.getOrInitCB(provider);
  cb.requestInProgress = false;
  if (cb.state === 'HALF_OPEN' || cb.state === 'OPEN') {
  cb.state = 'CLOSED';
@@ -199,194 +216,202 @@ export class IntelligenceGateway {
  * Resilient completion endpoint with Multi-Provider Fallback & Semantic Caching
  */
  static async createCompletion(params: OpenAI.Chat.ChatCompletionCreateParamsNonStreaming): Promise<string> {
- // 1. Standards Enforcement
- const hasSystemMessage = params.messages.some((m: any) => m.role === 'system');
+ const clonedMessages = (params.messages || []).map((m: any) => ({ ...m }));
+ const hasSystemMessage = clonedMessages.some((m: any) => m.role === 'system');
  if (!hasSystemMessage) {
- params.messages.unshift({
- role: "system",
- content: "You are a specialized intelligence system for Costloci. Your responses MUST be highly accurate, strictly professional, and adhere to the highest ethical and cybersecurity compliance standards without bias or hallucination."
- } as any);
+   clonedMessages.unshift({
+     role: "system",
+     content: "You are a precise legal and cybersecurity contract analyst for Costloci. Respond concisely with verified facts grounded strictly in the provided text without hallucinating external citations or unstated metrics."
+   } as any);
  } else {
- const sysMsgIndex = params.messages.findIndex((m: any) => m.role === 'system');
- if (sysMsgIndex !== -1) {
- (params.messages[sysMsgIndex] as any).content += "\n\nCRITICAL DIRECTIVE: Your responses MUST be highly accurate, strictly professional, and adhere to the highest ethical and cybersecurity compliance standards without bias or hallucination.";
- }
+   const sysMsgIndex = clonedMessages.findIndex((m: any) => m.role === 'system');
+   if (sysMsgIndex !== -1 && !String(clonedMessages[sysMsgIndex].content).includes("without hallucinating")) {
+     clonedMessages[sysMsgIndex].content += "\nRespond strictly based on the provided input without inventing facts, statutes, or URLs.";
+   }
  }
 
- const promptText = params.messages.map(m => `${m.role}:${m.content}`).join("|");
+ const effectiveParams: OpenAI.Chat.ChatCompletionCreateParamsNonStreaming = {
+   ...params,
+   messages: clonedMessages,
+   max_tokens: params.max_tokens ?? 1400,
+   temperature: params.temperature ?? 0.2,
+ };
+
+ const promptText = clonedMessages.map(m => `${m.role}:${m.content}`).join("|");
  const promptHash = createHash("sha256").update(promptText).digest("hex");
 
  // 2. Cache Layer
  try {
- const cached = await storage.getIntelligenceCache(promptHash);
- if (cached) return cached;
+   const cached = await storage.getIntelligenceCache(promptHash);
+   if (cached && !String(cached).includes('"sovereign_fallback"')) return cached;
  } catch (e: any) {
- await storage.createInfrastructureLog({
- component: "IntelligenceGateway",
- event: "CACHE_FAILURE",
- status: "analyzing",
- actionTaken: `Cache lookup failed: ${e.message}`
- }).catch(() => {});
+   await storage.createInfrastructureLog({
+     component: "IntelligenceGateway",
+     event: "CACHE_FAILURE",
+     status: "analyzing",
+     actionTaken: `Cache lookup failed: ${e.message}`
+   }).catch(() => {});
  }
 
  let responseContent = "";
  let usedProvider = "deepseek";
  let usedModel = "deepseek-chat";
 
- // 3. Provider Cascade (Enterprise Priority: DeepSeek -> OpenAI -> HF -> Ollama -> Sovereign)
- 
- // 3.1. DeepSeek Primary (Sovereign Excellence)
+ // 3.1. DeepSeek Primary (Low-cost high accuracy)
  if (!responseContent && this.deepseekKey !== "missing" && this.isProviderAvailable("deepseek")) {
- try {
- const dsParams = this.sanitizeParamsForProvider({ ...params, model: params.model.includes('gpt') ? 'deepseek-chat' : params.model }, 'deepseek');
- const response: any = await this.withRetryAndTimeout(() => this.getDeepSeek().chat.completions.create(dsParams as any));
- responseContent = response.choices[0]?.message?.content || "";
- if (responseContent) { 
- usedProvider = "deepseek"; 
- usedModel = dsParams.model; 
- this.recordSuccess("deepseek"); 
- }
- } catch (error: any) { 
- this.recordFailure("deepseek");
- await storage.createInfrastructureLog({
- component: "IntelligenceGateway",
- event: "AI_FALLBACK_TRIGGERED",
- status: "analyzing",
- actionTaken: `DeepSeek failed. Falling back to OpenAI. Error: ${error.message}`
- }).catch(() => {});
- }
+   try {
+     const dsParams = this.sanitizeParamsForProvider({ ...effectiveParams, model: effectiveParams.model.includes('gpt') ? 'deepseek-chat' : effectiveParams.model }, 'deepseek');
+     const response: any = await this.withRetryAndTimeout(() => this.getDeepSeek().chat.completions.create(dsParams as any));
+     responseContent = response.choices[0]?.message?.content || "";
+     if (responseContent) {
+       usedProvider = "deepseek";
+       usedModel = dsParams.model;
+       this.recordSuccess("deepseek");
+     }
+   } catch (error: any) {
+     this.recordFailure("deepseek");
+     await storage.createInfrastructureLog({
+       component: "IntelligenceGateway",
+       event: "AI_FALLBACK_TRIGGERED",
+       status: "analyzing",
+       actionTaken: `DeepSeek failed: ${error.message}`
+     }).catch(() => {});
+   }
  }
 
- // 3.2. OpenAI Secondary (Industry Standard)
+ // 3.2. OpenAI Secondary (Budget-optimized to gpt-4o-mini by default)
  if (!responseContent && this.openaiKey !== "missing" && this.isProviderAvailable("openai")) {
- try {
- const response: any = await this.withRetryAndTimeout(() => this.getOpenAI().chat.completions.create(params));
- responseContent = response.choices[0]?.message?.content || "";
- if (responseContent) { 
- usedProvider = "openai"; 
- usedModel = params.model; 
- this.recordSuccess("openai"); 
- }
- } catch (error: any) { 
- this.recordFailure("openai");
- await storage.createInfrastructureLog({
- component: "IntelligenceGateway",
- event: "AI_FALLBACK_TRIGGERED",
- status: "analyzing",
- actionTaken: `OpenAI failed. Falling back to Hugging Face. Error: ${error.message}`
- }).catch(() => {});
- }
+   try {
+     const oaParams = { ...effectiveParams, model: this.resolveBudgetModel(effectiveParams.model) };
+     const response: any = await this.withRetryAndTimeout(() => this.getOpenAI().chat.completions.create(oaParams));
+     responseContent = response.choices[0]?.message?.content || "";
+     if (responseContent) {
+       usedProvider = "openai";
+       usedModel = oaParams.model;
+       this.recordSuccess("openai");
+     }
+   } catch (error: any) {
+     this.recordFailure("openai");
+     await storage.createInfrastructureLog({
+       component: "IntelligenceGateway",
+       event: "AI_FALLBACK_TRIGGERED",
+       status: "analyzing",
+       actionTaken: `OpenAI failed: ${error.message}`
+     }).catch(() => {});
+   }
  }
 
- // 3.3. Anthropic Tertiary (Expert Legal Reasoning)
+ // 3.3. Google Gemini (Flash - Cost-effective & Free-tier friendly)
+ if (!responseContent && this.geminiKey !== "missing" && this.isProviderAvailable("gemini")) {
+   try {
+     const gemModelName = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+     const model = this.getGemini().getGenerativeModel({
+       model: gemModelName,
+       generationConfig: effectiveParams.response_format?.type === "json_object" ? { responseMimeType: "application/json" } : undefined,
+     });
+     const joined = clonedMessages.map(m => `[${m.role.toUpperCase()}]\n${m.content}`).join("\n\n");
+     const res: any = await this.withRetryAndTimeout(() => model.generateContent(joined));
+     responseContent = res?.response?.text?.() || "";
+     if (responseContent) {
+       usedProvider = "gemini";
+       usedModel = gemModelName;
+       this.recordSuccess("gemini");
+     }
+   } catch (error: any) {
+     this.recordFailure("gemini");
+     await storage.createInfrastructureLog({
+       component: "IntelligenceGateway",
+       event: "AI_FALLBACK_TRIGGERED",
+       status: "analyzing",
+       actionTaken: `Gemini failed: ${error.message}`
+     }).catch(() => {});
+   }
+ }
+
+ // 3.4. Anthropic (Expert Legal Reasoning)
  if (!responseContent && this.anthropicKey !== "missing" && this.isProviderAvailable("anthropic")) {
- try {
- const systemPrompt = params.messages.find(m => m.role === 'system')?.content || "";
- const userMessages = params.messages.filter(m => m.role !== 'system').map(m => ({
- role: m.role as "user" | "assistant",
- content: m.content as string
- }));
-
- const response = await this.withRetryAndTimeout(() => this.getAnthropic().messages.create({
- model: "claude-3-5-sonnet-20241022",
- max_tokens: params.max_tokens || 4096,
- system: systemPrompt as string,
- messages: userMessages
- }));
-
- responseContent = (response.content[0] as any)?.text || "";
- if (responseContent) { 
- usedProvider = "anthropic"; 
- usedModel = "claude-3-5-sonnet-20241022"; 
- this.recordSuccess("anthropic"); 
- }
- } catch (error: any) { 
- this.recordFailure("anthropic");
- await storage.createInfrastructureLog({
- component: "IntelligenceGateway",
- event: "AI_FALLBACK_TRIGGERED",
- status: "analyzing",
- actionTaken: `Anthropic failed. Falling back to Hugging Face. Error: ${error.message}`
- }).catch(() => {});
- }
+   try {
+     const systemPrompt = clonedMessages.find(m => m.role === 'system')?.content || "";
+     const userMessages = clonedMessages.filter(m => m.role !== 'system').map(m => ({
+       role: m.role as "user" | "assistant",
+       content: m.content as string
+     }));
+     const response = await this.withRetryAndTimeout(() => this.getAnthropic().messages.create({
+       model: "claude-3-5-haiku-latest",
+       max_tokens: effectiveParams.max_tokens || 1400,
+       system: systemPrompt as string,
+       messages: userMessages
+     }));
+     responseContent = (response.content[0] as any)?.text || "";
+     if (responseContent) {
+       usedProvider = "anthropic";
+       usedModel = "claude-3-5-haiku-latest";
+       this.recordSuccess("anthropic");
+     }
+   } catch (error: any) {
+     this.recordFailure("anthropic");
+   }
  }
 
- // 3.4. Hugging Face Fine-Tuned (Specific Domain Knowledge - KDPA/CBK)
+ // 3.5. Hugging Face & Local AI (if explicitly configured)
  if (!responseContent && this.hfToken !== "missing" && this.isProviderAvailable("huggingface")) {
- try {
- const hfModelId = process.env.HF_MODEL_ID || "your-username/costloci-kdpa-llama3";
- const response = await this.withRetryAndTimeout(async () => {
- const res = await fetch(`https://api-inference.huggingface.co/models/${hfModelId}`, {
- method: "POST",
- headers: { "Authorization": `Bearer ${this.hfToken}`, "Content-Type": "application/json" },
- body: JSON.stringify({
- inputs: `### Instruction: Analyze the following contract clause.\n### Input: ${promptText}\n### Output:`,
- parameters: { max_new_tokens: 512, return_full_text: false }
- }),
- });
- if (!res.ok) throw new Error(`HF Error: ${res.statusText}`);
- const data = await res.json();
- return data[0]?.generated_text || "";
- }, 30000);
- if (response) { 
- responseContent = response; 
- usedProvider = "huggingface"; 
- usedModel = hfModelId; 
- this.recordSuccess("huggingface"); 
- }
- } catch (error: any) { 
- this.recordFailure("huggingface");
- await storage.createInfrastructureLog({
- component: "IntelligenceGateway",
- event: "AI_FALLBACK_TRIGGERED",
- status: "analyzing",
- actionTaken: `Hugging Face failed. Falling back to Local AI. Error: ${error.message}`
- }).catch(() => {});
- }
+   try {
+     const hfModelId = process.env.HF_MODEL_ID || "mistralai/Mistral-7B-Instruct-v0.3";
+     const response = await this.withRetryAndTimeout(async () => {
+       const res = await fetch(`https://api-inference.huggingface.co/models/${hfModelId}`, {
+         method: "POST",
+         headers: { "Authorization": `Bearer ${this.hfToken}`, "Content-Type": "application/json" },
+         body: JSON.stringify({
+           inputs: promptText.slice(0, 6000),
+           parameters: { max_new_tokens: 512, return_full_text: false }
+         }),
+       });
+       if (!res.ok) throw new Error(`HF Error: ${res.statusText}`);
+       const data = await res.json();
+       return data[0]?.generated_text || "";
+     }, 20000);
+     if (response) {
+       responseContent = response;
+       usedProvider = "huggingface";
+       usedModel = hfModelId;
+       this.recordSuccess("huggingface");
+     }
+   } catch {
+     this.recordFailure("huggingface");
+   }
  }
 
- // 3.5. Local AI (Ollama / LlamaEdge / vLLM - Sovereign Privacy & Enterprise On-Prem)
- if (!responseContent && this.isProviderAvailable("local")) {
- try {
- const localBase = process.env.LOCAL_AI_BASE_URL || "http://127.0.0.1:11434/v1";
- const localOpenAI = new OpenAI({ apiKey: "local-bypass", baseURL: localBase });
- 
- // Use deepseek-r1 locally if available, else fallback to a standard llama model
- const localModel = process.env.LOCAL_AI_MODEL || "deepseek-r1:1.5b";
- 
- const localParams = this.sanitizeParamsForProvider({ ...params, model: localModel }, 'local');
- const response: any = await localOpenAI.chat.completions.create(localParams as any);
- responseContent = response.choices[0]?.message?.content || "";
- 
- if (responseContent) { 
- usedProvider = "local"; 
- usedModel = localModel; 
- this.recordSuccess("local"); 
- }
- } catch (error: any) { 
- this.recordFailure("local");
- await storage.createInfrastructureLog({
- component: "IntelligenceGateway",
- event: "AI_FALLBACK_TRIGGERED",
- status: "critical",
- actionTaken: `Local AI failed at ${process.env.LOCAL_AI_BASE_URL || "http://127.0.0.1:11434/v1"}. Initiating final Sovereign Fallback. Error: ${error.message}`
- }).catch(() => {});
- }
+ if (!responseContent && process.env.LOCAL_AI_BASE_URL && !process.env.LOCAL_AI_BASE_URL.includes("127.0.0.1:0") && this.isProviderAvailable("local")) {
+   try {
+     const localBase = process.env.LOCAL_AI_BASE_URL;
+     const localOpenAI = new OpenAI({ apiKey: "local-bypass", baseURL: localBase });
+     const localModel = process.env.LOCAL_AI_MODEL || "deepseek-r1:1.5b";
+     const localParams = this.sanitizeParamsForProvider({ ...effectiveParams, model: localModel }, 'local');
+     const response: any = await this.withRetryAndTimeout(() => localOpenAI.chat.completions.create(localParams as any), 5000);
+     responseContent = response.choices[0]?.message?.content || "";
+     if (responseContent) {
+       usedProvider = "local";
+       usedModel = localModel;
+       this.recordSuccess("local");
+     }
+   } catch {
+     this.recordFailure("local");
+   }
  }
 
- // 4. Final Fallback or Success
+ // 4. Deterministic Rules Fallback Signal (never cached)
  if (!responseContent) {
- await storage.createInfrastructureLog({
- component: "IntelligenceGateway",
- event: "SOVEREIGN_FALLBACK_ACTIVATED",
- status: "critical",
- actionTaken: "All intelligence providers exhausted. Activating hardcoded sovereign ruleset."
- }).catch(() => {});
- return this.executeSovereignFallback(params);
+   await storage.createInfrastructureLog({
+     component: "IntelligenceGateway",
+     event: "DETERMINISTIC_RULES_FALLBACK",
+     status: "analyzing",
+     actionTaken: "External LLM providers exhausted or unavailable. Callers falling back to deterministic rules engine."
+   }).catch(() => {});
+   return this.executeSovereignFallback(effectiveParams);
  }
 
  try {
- await storage.createIntelligenceCache({ promptHash, response: JSON.stringify(responseContent), provider: usedProvider, model: usedModel });
+   await storage.createIntelligenceCache({ promptHash, response: JSON.stringify(responseContent), provider: usedProvider, model: usedModel });
  } catch (e) { }
 
  return responseContent;
@@ -589,17 +614,18 @@ Return ONLY the JSON.`;
 
  try {
  const response = await this.createCompletion({
- model: "gpt-4o",
+ model: "gpt-4o-mini",
  messages: [{ role: "user", content: prompt }],
  response_format: { type: "json_object" }
  });
- return JSON.parse(response);
+ const parsed = JSON.parse(response.replace(/```json|```/g, ""));
+ if (parsed?.status === "sovereign_fallback" || parsed?.similarityScore === undefined) {
+   return ContractRuleAnalyzer.compareClauses(contractText, libraryText, category);
+ }
+ return parsed;
  } catch (error: any) {
- console.error("[IntelligenceGateway] Clause Comparison Failed:", error.message);
- return { 
- error: "Comparison failed",
- deviationSeverity: "unknown"
- };
+ console.warn("[IntelligenceGateway] Clause Comparison fallback activated:", error.message);
+ return ContractRuleAnalyzer.compareClauses(contractText, libraryText, category);
  }
  }
 
@@ -635,17 +661,18 @@ Return ONLY the JSON.`;
 
  try {
  const response = await this.createCompletion({
- model: "gpt-4o",
+ model: "gpt-4o-mini",
  messages: [{ role: "user", content: prompt }],
  response_format: { type: "json_object" }
  });
- return JSON.parse(response);
+ const parsed = JSON.parse(response.replace(/```json|```/g, ""));
+ if (parsed?.status === "sovereign_fallback" || !parsed?.clauseText) {
+   return ContractRuleAnalyzer.generateClause(params);
+ }
+ return parsed;
  } catch (error: any) {
- console.error("[IntelligenceGateway] Clause Generation Failed:", error.message);
- return { 
- error: "Generation failed",
- clauseText: "Drafting failed due to an upstream engine error."
- };
+ console.warn("[IntelligenceGateway] Clause Generation fallback activated:", error.message);
+ return ContractRuleAnalyzer.generateClause(params);
  }
  }
 

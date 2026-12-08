@@ -1,8 +1,9 @@
 {
   "name": "costloci-enterprise",
   "version": "1.0.0",
+  "private": true,
   "type": "module",
-  "license": "MIT",
+  "license": "UNLICENSED",
   "scripts": {
     "dev": "cross-env NODE_ENV=development tsx server/index.ts",
     "build": "tsx script/build.ts",
@@ -10,6 +11,7 @@
     "start": "cross-env NODE_ENV=production node dist/index.cjs",
     "check": "tsc",
     "blog:publish": "tsx scripts/auto_publish_blog.ts",
+    "blog:publish:all": "tsx scripts/auto_publish_blog.ts --sync-all",
     "db:push": "drizzle-kit push",
     "db:verify": "tsx scripts/verify_db_sync.ts",
     "test": "playwright test",

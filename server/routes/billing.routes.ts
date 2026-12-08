@@ -86,7 +86,7 @@ billingRouter.post("/api/billing/subscribe", isAuthenticated, async (req: any, r
  const result = await BillingService.initializePaystackTransaction(
  req.user.email,
  finalAmount,
- `${req.protocol}://${req.get("host")}/billing?success=true`,
+ `${process.env.FRONTEND_URL || `${req.protocol}://${req.get("host")}`}/billing?success=true`,
  {
  userId: req.user.id,
  planType,
@@ -348,6 +348,48 @@ billingRouter.post("/api/billing/stripe-webhook", async (req, res) => {
  * MANUAL SYNC: Force a status check for a PayPal subscription
  * (Phase 37 Live Synchronization Hardening)
  */
+
+/**
+ * MANUAL / REDIRECT VERIFY: Verify Paystack transaction directly on return from checkout
+ */
+billingRouter.post("/api/billing/verify-paystack", isAuthenticated, async (req: any, res) => {
+  try {
+    const reference = String(req.body?.reference || "").trim();
+    if (!reference) return res.status(400).json({ message: "Payment reference is required" });
+
+    const { PaystackService } = await import("../services/PaystackService.js");
+    const txData = await PaystackService.verifyTransaction(reference);
+
+    if (!txData || txData.status !== "success") {
+      return res.json({ success: false, status: txData?.status || "pending", message: "Transaction not completed yet." });
+    }
+
+    const meta = txData.metadata || {};
+    const planType = meta.planType || (txData.amount >= 90000 ? "enterprise" : txData.amount >= 25000 ? "pro" : "starter");
+
+    await storage.updateUser(req.user.id, { subscriptionTier: planType });
+    await SOC2Logger.logEvent(req, {
+      userId: req.user.id,
+      action: "SUBSCRIPTION_UPGRADE_PAYSTACK_VERIFIED",
+      resourceType: "BillingProfile",
+      resourceId: String(req.user.id),
+      details: `Verified Paystack payment ${reference} -> upgraded to ${planType}`
+    }).catch(() => {});
+
+    await storage.createBillingTelemetry({
+      clientId: 0,
+      metricType: "mrr_capture_paystack",
+      value: planType === "pro" ? 299 : planType === "enterprise" ? 999 : 99,
+      cost: 0,
+    }).catch(() => {});
+
+    res.json({ success: true, tier: planType, reference });
+  } catch (err: any) {
+    console.error("[BILLING PAYSTACK VERIFY ERROR]", err.message);
+    res.status(500).json({ message: err.message || "Paystack verification failed" });
+  }
+});
+
 billingRouter.post("/api/billing/sync-subscription", isAuthenticated, async (req: any, res) => {
  try {
  const { subscriptionId } = req.body;

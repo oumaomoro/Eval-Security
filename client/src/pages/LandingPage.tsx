@@ -100,7 +100,7 @@ export default function LandingPage() {
             <h1 className="text-5xl md:text-7xl font-extrabold text-white leading-tight tracking-tight mb-6 max-w-5xl mx-auto">
               Automate Cybersecurity Contracts. <br />
               <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-cyan-400">
-                Slash 15–30% Off Vendor Spend.
+                Cut Redundant Vendor Spend.
               </span>
             </h1>
 
@@ -124,20 +124,20 @@ export default function LandingPage() {
             {/* Social Proof Badges */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-6 max-w-4xl mx-auto pt-8 border-t border-slate-800/60">
               <div className="text-center">
-                <div className="text-3xl font-extrabold text-white font-mono">$48M+</div>
-                <div className="text-xs text-slate-400 mt-1 uppercase tracking-wider font-medium">Vendor Spend Audited</div>
+                <div className="text-3xl font-extrabold text-white font-mono">KDPA & CBK</div>
+                <div className="text-xs text-slate-400 mt-1 uppercase tracking-wider font-medium">Regional Frameworks Built-In</div>
               </div>
               <div className="text-center">
-                <div className="text-3xl font-extrabold text-emerald-400 font-mono">22% Avg</div>
-                <div className="text-xs text-slate-400 mt-1 uppercase tracking-wider font-medium">Cost Savings Uncovered</div>
+                <div className="text-3xl font-extrabold text-emerald-400 font-mono">15–30%</div>
+                <div className="text-xs text-slate-400 mt-1 uppercase tracking-wider font-medium">Target Vendor Savings Range</div>
               </div>
               <div className="text-center">
-                <div className="text-3xl font-extrabold text-white font-mono">80+ Hours</div>
-                <div className="text-xs text-slate-400 mt-1 uppercase tracking-wider font-medium">Saved Per Audit Cycle</div>
+                <div className="text-3xl font-extrabold text-white font-mono">&lt; 2 Min</div>
+                <div className="text-xs text-slate-400 mt-1 uppercase tracking-wider font-medium">Contract Ingestion & Audit</div>
               </div>
               <div className="text-center">
-                <div className="text-3xl font-extrabold text-cyan-400 font-mono">100%</div>
-                <div className="text-xs text-slate-400 mt-1 uppercase tracking-wider font-medium">KDPA & GDPR Alignment</div>
+                <div className="text-3xl font-extrabold text-cyan-400 font-mono">4 Pillars</div>
+                <div className="text-xs text-slate-400 mt-1 uppercase tracking-wider font-medium">KDPA · CBK · GDPR · ISO 27001</div>
               </div>
             </div>
           </motion.div>
@@ -317,7 +317,7 @@ export default function LandingPage() {
                   <span className="block text-xs font-normal text-slate-400 mt-1">Identifies license waste, redundancies, and market overcharges</span>
                 </td>
                 <td className="p-5 bg-emerald-500/5 border-x border-emerald-500/20 font-bold text-emerald-400 flex items-center gap-2">
-                  <Check className="w-5 h-5 text-emerald-400 shrink-0" /> 15–30% Verified Savings
+                  <Check className="w-5 h-5 text-emerald-400 shrink-0" /> License & Pricing Benchmarking
                 </td>
                 <td className="p-5 text-slate-400 flex items-center gap-2">
                   <X className="w-5 h-5 text-red-400 shrink-0" /> No cost benchmarking
@@ -333,7 +333,7 @@ export default function LandingPage() {
                   <span className="block text-xs font-normal text-slate-400 mt-1">Alerts when statutory standards or court precedents change</span>
                 </td>
                 <td className="p-5 bg-emerald-500/5 border-x border-emerald-500/20 font-bold text-emerald-400 flex items-center gap-2">
-                  <Check className="w-5 h-5 text-emerald-400 shrink-0" /> 24/7 Autonomic Monitoring
+                  <Check className="w-5 h-5 text-emerald-400 shrink-0" /> Scheduled Compliance Checks
                 </td>
                 <td className="p-5 text-slate-400 flex items-center gap-2">
                   <X className="w-5 h-5 text-red-400 shrink-0" /> Static repository
@@ -530,7 +530,7 @@ export default function LandingPage() {
             {[
               {
                 q: "How does Costloci protect the confidential data in our uploaded contracts?",
-                a: "All documents uploaded to Costloci are encrypted in-transit (TLS 1.3) and at-rest using AES-256 zero-knowledge encryption. Our AI analysis operates in private enterprise inference mode—your contracts are NEVER used to train models or shared across tenants."
+                a: "All documents uploaded to Costloci are encrypted in-transit (TLS 1.3) and at-rest using TLS 1.3 and AES-256 storage encryption. Our AI analysis operates in private enterprise inference mode—your contracts are NEVER used to train models or shared across tenants."
               },
               {
                 q: "What makes Costloci different from standard contract management software?",
