@@ -42,15 +42,25 @@ export class IntelligenceGateway {
  }
 
  private static resolveBudgetModel(requestedModel: string): string {
-   if (process.env.USE_PREMIUM_GPT4O === "true") return requestedModel;
-   if (requestedModel === "gpt-4o" || requestedModel === "gpt-4-turbo") {
-     return process.env.OPENAI_DEFAULT_MODEL || "gpt-4o-mini";
+   const isOpenRouter = this.openaiKey.startsWith("sk-or-") || (process.env.AI_INTEGRATIONS_OPENAI_BASE_URL || "").includes("openrouter.ai");
+   let baseModel = requestedModel;
+   if (process.env.USE_PREMIUM_GPT4O !== "true" && (requestedModel === "gpt-4o" || requestedModel === "gpt-4-turbo" || requestedModel === "gpt-3.5-turbo")) {
+     baseModel = process.env.OPENAI_DEFAULT_MODEL || "gpt-4o-mini";
    }
-   return requestedModel;
+   if (isOpenRouter && !baseModel.includes("/")) {
+     return `openai/${baseModel}`;
+   }
+   return baseModel;
  }
 
  // Lazy Key Accessors
- private static get openaiKey() { return process.env.AI_INTEGRATIONS_OPENAI_API_KEY || process.env.OPENAI_API_KEY || "missing"; }
+ private static get openaiKey() {
+   const k1 = process.env.OPENAI_API_KEY;
+   const k2 = process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+   if (k1 && k1.startsWith("sk-or-")) return k1;
+   if (k2 && k2.startsWith("sk-or-")) return k2;
+   return k2 || k1 || "missing";
+ }
  private static get deepseekKey() { return process.env.DEEPSEEK_API_KEY || "missing"; }
  private static get anthropicKey() { return process.env.ANTHROPIC_API_KEY || "missing"; }
  private static get geminiKey() { return process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "missing"; }
@@ -131,10 +141,13 @@ export class IntelligenceGateway {
 
  private static getOpenAI(): OpenAI {
  const key = this.openaiKey;
+ const isOpenRouter = key.startsWith("sk-or-") || (process.env.AI_INTEGRATIONS_OPENAI_BASE_URL || "").includes("openrouter.ai");
+ const targetBaseUrl = isOpenRouter ? "https://openrouter.ai/api/v1" : process.env.AI_INTEGRATIONS_OPENAI_BASE_URL;
  if (!this.openaiClient || (this.openaiClient as any).apiKey !== key) {
  this.openaiClient = new OpenAI({
  apiKey: key,
- baseURL: process.env.AI_INTEGRATIONS_OPENAI_BASE_URL,
+ baseURL: targetBaseUrl,
+ defaultHeaders: isOpenRouter ? { "HTTP-Referer": "https://costloci.com", "X-Title": "Costloci" } : undefined,
  });
  }
  return this.openaiClient;
@@ -269,7 +282,13 @@ export class IntelligenceGateway {
        this.recordSuccess("deepseek");
      }
    } catch (error: any) {
-     this.recordFailure("deepseek");
+     const cb = this.getOrInitCB("deepseek");
+     if (error?.status === 401 || String(error?.message).includes("401")) {
+       cb.state = 'OPEN';
+       cb.nextAttempt = Date.now() + 10 * 60 * 1000;
+     } else {
+       this.recordFailure("deepseek");
+     }
      await storage.createInfrastructureLog({
        component: "IntelligenceGateway",
        event: "AI_FALLBACK_TRIGGERED",

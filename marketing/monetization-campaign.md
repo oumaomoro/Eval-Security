@@ -27,6 +27,7 @@ Launching two ways to monetize & secure vendor contracts with **Costloci**:
 
 1️⃣ **Cloud SaaS (`https://costloci.com`):** Audit vendor contracts for KDPA, CBK, GDPR & ISO 27001 gaps + benchmark vendor spend (Starter $99/mo · Pro $299/mo · Enterprise $999/mo).
 2️⃣ **Complete Enterprise Source License (Gumroad):** Full React 18 + Express + Supabase + Multi-Provider AI + Paystack/PayPal codebase for agencies, MSSPs & SaaS builders.
+3️⃣ **Verified Cloud Cost Partner (Cloudways):** Cut predictable managed cloud hosting bills without lock-in: https://www.cloudways.com/en/?id=683314 *(affiliate partner link)*
 
 Read our free vendor audit checklist: https://costloci.com/blog/vendor-security-contract-audit-checklist-cfo-ciso
 

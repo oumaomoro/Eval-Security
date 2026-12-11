@@ -1,15 +1,15 @@
 import { Layout } from "@/components/Layout";
 import { useQuery } from "@tanstack/react-query";
-import { 
-  DollarSign, 
-  TrendingDown, 
+import {
+  DollarSign,
+  TrendingDown,
   BarChart3,
   Layers,
   Sparkles,
-  ArrowUpRight,
-  ShieldCheck,
-  Building
+  ExternalLink,
+  Cloud
 } from "lucide-react";
+import { getApiUrl } from "@/lib/api-config";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -200,6 +200,35 @@ export default function Savings() {
             </div>
           )}
         </div>
+
+        {/* Verified Managed Cloud Cost Alternative */}
+        <Card className="bg-slate-900/60 border border-emerald-500/30 shadow-sm">
+          <CardContent className="p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2">
+                <Badge className="bg-emerald-500/10 text-emerald-400 border-emerald-500/20 text-[10px] uppercase">
+                  Verified Infrastructure Partner
+                </Badge>
+                <span className="text-[11px] text-muted-foreground">Partner referral disclosure</span>
+              </div>
+              <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
+                <Cloud className="w-4 h-4 text-primary" /> Reduce Managed Cloud Overhead with Cloudways
+              </h3>
+              <p className="text-xs text-muted-foreground max-w-2xl">
+                Comparing over-provisioned cloud hosting contracts? Evaluate predictable pay-as-you-go managed servers across AWS, GCP, and DigitalOcean with built-in backups and firewall controls.
+              </p>
+            </div>
+            <Button asChild className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold shrink-0">
+              <a
+                href={getApiUrl("/go/cloudways?src=savings")}
+                target="_blank"
+                rel="sponsored noopener noreferrer"
+              >
+                Compare Cloudways Plans <ExternalLink className="w-4 h-4 ml-2" />
+              </a>
+            </Button>
+          </CardContent>
+        </Card>
       </div>
     </Layout>
   );

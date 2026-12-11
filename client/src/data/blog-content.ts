@@ -566,10 +566,10 @@ export const BLOG_POSTS: BlogPostData[] = [
       }
 ],
     leadMagnet: {
-      "title": "Audit Your Cloud Infrastructure Agreements",
-      "description": "Detect cross-border data residency gaps, exit lock-in terms, and over-provisioned cloud spend inside Costloci.",
-      "ctaText": "Analyze Cloud Contracts",
-      "ctaLink": "/contracts"
+      "title": "Audit Your Cloud Infrastructure Agreements & Compare Hosting",
+      "description": "Detect cross-border data residency gaps, exit lock-in terms, and over-provisioned cloud spend inside Costloci — or explore predictable pay-as-you-go hosting with our verified partner Cloudways inside the Governance Marketplace.",
+      "ctaText": "Compare Cloud & Partners",
+      "ctaLink": "/marketplace"
 }
   },
 ];

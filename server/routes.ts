@@ -14,6 +14,7 @@ import organizationRouter from "./routes/organizations.routes.js";
 import workspaceRouter from "./routes/workspaces.routes.js";
 import commentRouter from "./routes/comments.routes.js";
 import billingRouter from "./routes/billing.routes.js";
+import partnersRouter from "./routes/partners.routes.js";
 import governanceRouter from "./routes/governance.routes.js";
 import regulatoryRouter from "./routes/regulatory.routes.js";
 import integrationsRouter from "./routes/integrations.routes.js";
@@ -145,6 +146,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
  app.use(workspaceRouter);
  app.use(commentRouter);
  app.use(billingRouter);
+app.use(partnersRouter);
  app.use("/api", governanceRouter);
  app.use("/api", regulatoryRouter);
  app.use("/api", intelligenceRouter);

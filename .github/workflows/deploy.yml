@@ -140,6 +140,7 @@ jobs:
             --env UPSTASH_REDIS_REST_TOKEN="${{ secrets.UPSTASH_REDIS_REST_TOKEN }}" \
             --env FRONTEND_URL="https://costloci.com" \
             --env API_URL="https://api.costloci.com" \
+            --env CLOUDWAYS_AFFILIATE_URL="${{ secrets.CLOUDWAYS_AFFILIATE_URL }}" \
             --env NODE_ENV="production" \
             --env ALLOWED_ORIGINS="https://costloci.com,https://www.costloci.com,https://costloci-frontend.pages.dev"
 
