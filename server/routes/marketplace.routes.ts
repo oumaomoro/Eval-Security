@@ -86,7 +86,7 @@ router.post("/marketplace/listings", isAuthenticated, async (req: any, res) => {
 router.post("/marketplace/purchase", isAuthenticated, async (req: any, res) => {
  try {
  const { listingId } = req.body;
- const workspaceId = storageContext.getStore()?.workspaceId;
+ const workspaceId = storageContext.getStore()?.workspaceId || req.user?.workspaceId;
 
  if (!listingId || !workspaceId) {
  return res.status(400).json({ message: "Missing listing identity or workspace context." });

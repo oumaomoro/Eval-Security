@@ -267,11 +267,33 @@ export class IntelligenceGateway {
  }
 
  let responseContent = "";
- let usedProvider = "deepseek";
- let usedModel = "deepseek-chat";
+ let usedProvider = "openai";
+ let usedModel = effectiveParams.model;
 
- // 3.1. DeepSeek Primary (Low-cost high accuracy)
- if (!responseContent && this.deepseekKey !== "missing" && this.isProviderAvailable("deepseek")) {
+ const tryOpenAI = async () => {
+   if (responseContent || this.openaiKey === "missing" || !this.isProviderAvailable("openai")) return;
+   try {
+     const oaParams = { ...effectiveParams, model: this.resolveBudgetModel(effectiveParams.model) };
+     const response: any = await this.withRetryAndTimeout(() => this.getOpenAI().chat.completions.create(oaParams));
+     responseContent = response.choices[0]?.message?.content || "";
+     if (responseContent) {
+       usedProvider = "openai";
+       usedModel = oaParams.model;
+       this.recordSuccess("openai");
+     }
+   } catch (error: any) {
+     this.recordFailure("openai");
+     await storage.createInfrastructureLog({
+       component: "IntelligenceGateway",
+       event: "AI_FALLBACK_TRIGGERED",
+       status: "analyzing",
+       actionTaken: `OpenAI/OpenRouter failed: ${error.message}`
+     }).catch(() => {});
+   }
+ };
+
+ const tryDeepSeek = async () => {
+   if (responseContent || this.deepseekKey === "missing" || !this.isProviderAvailable("deepseek")) return;
    try {
      const dsParams = this.sanitizeParamsForProvider({ ...effectiveParams, model: effectiveParams.model.includes('gpt') ? 'deepseek-chat' : effectiveParams.model }, 'deepseek');
      const response: any = await this.withRetryAndTimeout(() => this.getDeepSeek().chat.completions.create(dsParams as any));
@@ -296,28 +318,15 @@ export class IntelligenceGateway {
        actionTaken: `DeepSeek failed: ${error.message}`
      }).catch(() => {});
    }
- }
+ };
 
- // 3.2. OpenAI Secondary (Budget-optimized to gpt-4o-mini by default)
- if (!responseContent && this.openaiKey !== "missing" && this.isProviderAvailable("openai")) {
-   try {
-     const oaParams = { ...effectiveParams, model: this.resolveBudgetModel(effectiveParams.model) };
-     const response: any = await this.withRetryAndTimeout(() => this.getOpenAI().chat.completions.create(oaParams));
-     responseContent = response.choices[0]?.message?.content || "";
-     if (responseContent) {
-       usedProvider = "openai";
-       usedModel = oaParams.model;
-       this.recordSuccess("openai");
-     }
-   } catch (error: any) {
-     this.recordFailure("openai");
-     await storage.createInfrastructureLog({
-       component: "IntelligenceGateway",
-       event: "AI_FALLBACK_TRIGGERED",
-       status: "analyzing",
-       actionTaken: `OpenAI failed: ${error.message}`
-     }).catch(() => {});
-   }
+ // Prefer OpenRouter when configured (`sk-or-`), otherwise DeepSeek -> OpenAI
+ if (this.openaiKey.startsWith("sk-or-") && process.env.PREFER_DEEPSEEK !== "true") {
+   await tryOpenAI();
+   await tryDeepSeek();
+ } else {
+   await tryDeepSeek();
+   await tryOpenAI();
  }
 
  // 3.3. Google Gemini (Flash - Cost-effective & Free-tier friendly)
@@ -440,24 +449,34 @@ export class IntelligenceGateway {
  * Resilient Streaming Endpoint
  */
  static async createStreamingCompletion(params: OpenAI.Chat.ChatCompletionCreateParamsStreaming): Promise<any> {
- try {
- if (this.deepseekKey !== "missing") {
- const deepseekParams = this.sanitizeParamsForProvider({ ...params, model: params.model.includes('gpt') ? 'deepseek-chat' : params.model }, 'deepseek');
- return await this.withRetryAndTimeout(() => this.getDeepSeek().chat.completions.create(deepseekParams as any) as any);
- }
- } catch (error: any) {
- console.warn(`[INTELLIGENCE-GATEWAY] DeepSeek Streaming Failed: ${error.message}. Degrading to OpenAI.`);
+ const tryOpenAIStream = async () => {
+   if (this.openaiKey === "missing" || !this.isProviderAvailable("openai")) return null;
+   const oaParams = { ...params, model: this.resolveBudgetModel(params.model) };
+   return await this.withRetryAndTimeout(() => this.getOpenAI().chat.completions.create(oaParams) as any);
+ };
+
+ const tryDeepSeekStream = async () => {
+   if (this.deepseekKey === "missing" || !this.isProviderAvailable("deepseek")) return null;
+   const deepseekParams = this.sanitizeParamsForProvider({ ...params, model: params.model.includes('gpt') ? 'deepseek-chat' : params.model }, 'deepseek');
+   return await this.withRetryAndTimeout(() => this.getDeepSeek().chat.completions.create(deepseekParams as any) as any);
+ };
+
+ const attempts = this.openaiKey.startsWith("sk-or-") && process.env.PREFER_DEEPSEEK !== "true"
+   ? [tryOpenAIStream, tryDeepSeekStream]
+   : [tryDeepSeekStream, tryOpenAIStream];
+
+ let lastError: any = null;
+ for (const attempt of attempts) {
+   try {
+     const stream = await attempt();
+     if (stream) return stream;
+   } catch (error: any) {
+     lastError = error;
+     console.warn(`[INTELLIGENCE-GATEWAY] Streaming provider failed: ${error.message}`);
+   }
  }
 
- try {
- if (this.openaiKey !== "missing") {
- return await this.withRetryAndTimeout(() => this.getOpenAI().chat.completions.create(params) as any);
- }
- throw new Error("No Primary Providers Offline");
- } catch (error: any) {
- console.error(`[INTELLIGENCE-GATEWAY] Streaming Failure: ${error.message}.`);
- throw error;
- }
+ throw lastError || new Error("No Primary Providers Online");
  }
 
  /**

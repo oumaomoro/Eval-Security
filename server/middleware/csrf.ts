@@ -21,6 +21,7 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction) 
  '/api/auth/reset-password',
  '/api/auth/refresh',
  '/api/billing/paypal-webhook',
+ '/api/billing/webhook/paypal',
  '/api/billing/paystack-webhook',
  '/api/cron/pulse',
  ];

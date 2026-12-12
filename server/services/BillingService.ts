@@ -3,9 +3,10 @@ import { SOC2Logger } from "./SOC2Logger.js";
 
 export const PAYPAL_API_BASE = process.env.PAYPAL_MODE === "sandbox"
  ? "https://api-m.sandbox.paypal.com"
- : (process.env.NODE_ENV === "production" || process.env.PAYPAL_MODE === "live"
+ : (process.env.PAYPAL_BASE_URL ||
+ (process.env.NODE_ENV === "production" || process.env.PAYPAL_MODE === "live" || process.env.PAYPAL_STARTER_PLAN_ID?.startsWith("P-")
  ? "https://api-m.paypal.com"
- : "https://api-m.sandbox.paypal.com");
+ : "https://api-m.sandbox.paypal.com"));
 
 export const PLANS = {
  starter: process.env.PAYPAL_STARTER_PLAN_ID || "P-STARTER",
@@ -152,14 +153,22 @@ export class BillingService {
  }
 
  const data = await response.json();
- const approvalUrl = data.links.find((l: any) => l.rel === "approve")?.href;
+ const approvalUrl = data.links?.find((l: any) => l.rel === "approve")?.href;
+ if (!approvalUrl) {
+ throw new Error("PayPal did not return a subscription approval URL.");
+ }
  return { approvalUrl, subscriptionId: data.id };
  }
 
  /**
  * SOVEREIGN BILLING ENGINE: Initialize Paystack Transaction
+ * Kenyan Paystack merchant settles in KES; converts USD plan amount to KES.
  */
- static async initializePaystackTransaction(email: string, amount: number, callbackUrl: string, metadata: any): Promise<{ approvalUrl: string; accessCode?: string; reference: string; amount?: number }> {
+ static async initializePaystackTransaction(email: string, amountUsd: number, callbackUrl: string, metadata: any): Promise<{ approvalUrl: string; accessCode?: string; reference: string; amount?: number; currency?: string }> {
+ const kesRate = Number(process.env.USD_TO_KES_RATE || 129);
+ const amountKes = Math.max(1, Math.round(amountUsd * kesRate));
+ const amountSubunits = amountKes * 100;
+
  const response = await fetch("https://api.paystack.co/transaction/initialize", {
  method: "POST",
  headers: {
@@ -168,20 +177,27 @@ export class BillingService {
  },
  body: JSON.stringify({
  email,
- amount: Math.round(amount * 100), // Kobo / Cents
+ amount: amountSubunits,
+ currency: "KES",
  callback_url: callbackUrl,
- metadata,
+ metadata: {
+ ...metadata,
+ usdAmount: amountUsd,
+ kesAmount: amountKes,
+ currency: "KES",
+ },
  }),
  });
 
  const data = await response.json();
- if (!response.ok) throw new Error(data.message || "Paystack initialization failed");
+ if (!response.ok || !data?.status) throw new Error(data.message || "Paystack initialization failed");
 
- return { 
- approvalUrl: data.data.authorization_url, 
+ return {
+ approvalUrl: data.data.authorization_url,
  accessCode: data.data.access_code,
  reference: data.data.reference,
- amount: Math.round(amount * 100)
+ amount: amountSubunits,
+ currency: "KES",
  };
  }
 }

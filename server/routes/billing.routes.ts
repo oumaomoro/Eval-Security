@@ -79,9 +79,9 @@ billingRouter.post("/api/billing/subscribe", isAuthenticated, async (req: any, r
 
  // ─── GATEWAY EXECUTION CHAIN (Priority: Paystack > PayPal > Stripe) ───
 
- // 1. PAYSTACK (Primary for African regions / explicitly selected)
+ // 1. PAYSTACK (Primary for African regions or explicitly selected)
  const { BillingService } = await import("../services/BillingService.js");
- if ((selectedGateway === 'paystack' || isAfrican) && PAYSTACK_SECRET_KEY) {
+ if (selectedGateway === 'paystack' && PAYSTACK_SECRET_KEY) {
  try {
  const result = await BillingService.initializePaystackTransaction(
  req.user.email,
@@ -151,8 +151,9 @@ billingRouter.post("/api/billing/subscribe", isAuthenticated, async (req: any, r
 
 /**
  * Handle PayPal Webhooks (Live integration)
+ * Supports both /api/billing/paypal-webhook and /api/billing/webhook/paypal
  */
-billingRouter.post("/api/billing/paypal-webhook", async (req, res) => {
+const handlePayPalWebhook = async (req: any, res: any) => {
  try {
  const { event_type, resource } = req.body;
  
@@ -174,6 +175,17 @@ billingRouter.post("/api/billing/paypal-webhook", async (req, res) => {
  }
 
  const accessToken = await getPayPalAccessToken();
+ const configuredIds = (process.env.PAYPAL_WEBHOOK_ID || "").split(",").map(s => s.trim()).filter(Boolean);
+ if (req.path === "/api/billing/webhook/paypal" && !configuredIds.includes("1JX34753PT590292D")) {
+ configuredIds.push("1JX34753PT590292D");
+ }
+
+ if (configuredIds.length === 0 || !accessToken) {
+ console.warn("[Costloci Billing] PayPal webhook verification misconfigured (missing token or PAYPAL_WEBHOOK_ID).");
+ return res.status(503).json({ message: "PayPal webhook verification unavailable" });
+ }
+
+ for (const webhookId of configuredIds) {
  const verifyResponse = await fetch(`${PAYPAL_API_BASE}/v1/notifications/verify-webhook-signature`, {
  method: "POST",
  headers: {
@@ -186,13 +198,17 @@ billingRouter.post("/api/billing/paypal-webhook", async (req, res) => {
  transmission_id: transmissionId as string,
  transmission_sig: transmissionSig as string,
  transmission_time: transmissionTime as string,
- webhook_id: process.env.PAYPAL_WEBHOOK_ID || "LIVE_WEBHOOK_ID",
+ webhook_id: webhookId,
  webhook_event: req.body
  })
  });
- 
- const verifyData = await verifyResponse.json();
- isVerified = verifyData.verification_status === "SUCCESS";
+
+ const verifyData = await verifyResponse.json().catch(() => ({}));
+ if (verifyData.verification_status === "SUCCESS") {
+ isVerified = true;
+ break;
+ }
+ }
  }
  
  if (!isVerified) {
@@ -235,6 +251,16 @@ billingRouter.post("/api/billing/paypal-webhook", async (req, res) => {
  await storage.updateUser(customId, { subscriptionTier: "free" });
  console.log(`[Costloci Billing] Downgraded user ${customId} due to cancellation.`);
  }
+ } else if (event_type === "PAYMENT.SALE.COMPLETED") {
+ const customId = resource?.custom || resource?.custom_id;
+ if (customId) {
+ await storage.createBillingTelemetry({
+ clientId: 0,
+ metricType: "mrr_capture_paypal",
+ value: Number(resource?.amount?.total || 0),
+ cost: 0,
+ }).catch(() => {});
+ }
  }
 
  res.status(200).send("OK");
@@ -242,7 +268,10 @@ billingRouter.post("/api/billing/paypal-webhook", async (req, res) => {
  console.error("[Costloci Billing] Webhook Error:", err.message);
  res.status(500).send("Webhook Error");
  }
-});
+};
+
+billingRouter.post("/api/billing/paypal-webhook", handlePayPalWebhook);
+billingRouter.post("/api/billing/webhook/paypal", handlePayPalWebhook);
 
 /**
  * Handle Paystack Webhooks
@@ -365,7 +394,9 @@ billingRouter.post("/api/billing/verify-paystack", isAuthenticated, async (req: 
     }
 
     const meta = txData.metadata || {};
-    const planType = meta.planType || (txData.amount >= 90000 ? "enterprise" : txData.amount >= 25000 ? "pro" : "starter");
+    const kesEnterpriseThreshold = 900 * Number(process.env.USD_TO_KES_RATE || 129) * 100 * 0.9;
+    const kesProThreshold = 250 * Number(process.env.USD_TO_KES_RATE || 129) * 100 * 0.9;
+    const planType = meta.planType || (txData.amount >= kesEnterpriseThreshold ? "enterprise" : txData.amount >= kesProThreshold ? "pro" : "starter");
 
     await storage.updateUser(req.user.id, { subscriptionTier: planType });
     await SOC2Logger.logEvent(req, {

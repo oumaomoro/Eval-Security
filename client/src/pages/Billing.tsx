@@ -133,7 +133,7 @@ export default function Billing() {
  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
  const isAfricanTZ = tz.startsWith('Africa/');
  
- const [selectedGateway, setSelectedGateway] = useState<'paystack' | 'paypal' | 'stripe'>(
+ const [selectedGateway, setSelectedGateway] = useState<'paystack' | 'paypal'>(
  isAfricanTZ ? 'paystack' : 'paypal'
  );
 
@@ -243,9 +243,8 @@ export default function Billing() {
  <CardContent>
  <div className="flex gap-2">
  {[
- { id: 'paystack', name: 'Paystack', region: 'Africa' },
- { id: 'paypal', name: 'PayPal', region: 'Global' },
- { id: 'stripe', name: 'Stripe', region: 'Cards' }
+ { id: 'paystack', name: 'Paystack', region: 'Africa · KES' },
+ { id: 'paypal', name: 'PayPal', region: 'Global · USD' }
  ].map((gate) => (
  <Button
  key={gate.id}
@@ -391,7 +390,7 @@ export default function Billing() {
  variant="ghost" 
  size="sm" 
  className="h-8 px-3 text-xs text-primary hover:text-white hover:bg-primary/20 gap-1.5"
- onClick={() => window.open(`/api/billing/invoice/${item.id}`, "_blank")}
+ onClick={() => window.open(getApiUrl(`/api/billing/invoice/${item.id}`), "_blank")}
  >
  <Download className="w-3 h-3" /> Invoice
  </Button>

@@ -123,6 +123,8 @@ jobs:
             --env CRON_SECRET="${{ secrets.CRON_SECRET }}" \
             --env DATABASE_URL="${{ secrets.DATABASE_URL }}" \
             --env OPENAI_API_KEY="${{ secrets.OPENAI_API_KEY }}" \
+            --env AI_INTEGRATIONS_OPENAI_API_KEY="${{ secrets.AI_INTEGRATIONS_OPENAI_API_KEY }}" \
+            --env AI_INTEGRATIONS_OPENAI_BASE_URL="${{ secrets.AI_INTEGRATIONS_OPENAI_BASE_URL }}" \
             --env RESEND_API_KEY="${{ secrets.RESEND_API_KEY }}" \
             --env PAYPAL_CLIENT_ID="${{ secrets.PAYPAL_CLIENT_ID }}" \
             --env PAYPAL_SECRET="${{ secrets.PAYPAL_SECRET }}" \

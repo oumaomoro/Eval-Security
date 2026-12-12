@@ -90,8 +90,12 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS
 
 app.use(cors({
  origin: (origin, callback) => {
- // Phase 27 Development Bypass
- if (process.env.NODE_ENV === "development" || !origin) {
+ // Phase 27 Development Bypass + Local Test Server Origin Allow
+ if (
+   process.env.NODE_ENV === "development" ||
+   !origin ||
+   (process.env.NODE_ENV === "test" && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin))
+ ) {
  return callback(null, true);
  }
  
@@ -153,10 +157,7 @@ app.use("/api", (req: any, res: any, next: any) => {
  const isAuthRoute = fullPath.startsWith("/api/auth/") || fullPath === "/api/auth" || fullPath.startsWith("/auth/") || fullPath === "/auth";
  const isWebhookRoute = fullPath === "/api/integrations/signnow/webhook" || 
  fullPath === "/api/billing/paypal-webhook" ||
- fullPath === "/api/billing/paystack-webhook" ||
- fullPath === "/api/billing/stripe-webhook" ||
- fullPath === "/api/integrations/signnow/webhook" ||
- fullPath === "/api/billing/paypal-webhook" ||
+ fullPath === "/api/billing/webhook/paypal" ||
  fullPath === "/api/billing/paystack-webhook" ||
  fullPath === "/api/billing/stripe-webhook";
  
