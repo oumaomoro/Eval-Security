@@ -10,30 +10,33 @@ declare global {
 }
 
 const POSTHOG_KEY = (import.meta as any).env?.VITE_POSTHOG_KEY || '';
-const GA_MEASUREMENT_ID = (import.meta as any).env?.VITE_GA_MEASUREMENT_ID || '';
+const GA_OR_GTM_ID = (import.meta as any).env?.VITE_GA_MEASUREMENT_ID || 'GTM-P4BCQLPK';
 
-let gaScriptInjected = false;
+let tagScriptInjected = false;
 let posthogInitialized = false;
 
 export function initGoogleAnalytics() {
   if (typeof window === 'undefined') return;
-  if (!GA_MEASUREMENT_ID || GA_MEASUREMENT_ID === 'G-CYBEROPT01' || !GA_MEASUREMENT_ID.startsWith('G-')) {
-    return;
-  }
-  if (gaScriptInjected) return;
-  gaScriptInjected = true;
+  if (!GA_OR_GTM_ID || GA_OR_GTM_ID === 'G-CYBEROPT01') return;
 
   window.dataLayer = window.dataLayer || [];
-  window.gtag = function gtag(...args: any[]) {
-    window.dataLayer?.push(args);
-  };
-  window.gtag('js', new Date());
-  window.gtag('config', GA_MEASUREMENT_ID, { send_page_view: false });
+  if (!window.gtag) {
+    window.gtag = function gtag(...args: any[]) {
+      window.dataLayer?.push(args);
+    };
+  }
 
-  const script = document.createElement('script');
-  script.async = true;
-  script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(GA_MEASUREMENT_ID)}`;
-  document.head.appendChild(script);
+  // index.html already loads GTM-P4BCQLPK statically; inject dynamically only if overridden with a G- ID
+  if (GA_OR_GTM_ID.startsWith('G-') && !tagScriptInjected) {
+    tagScriptInjected = true;
+    window.gtag('js', new Date());
+    window.gtag('config', GA_OR_GTM_ID, { send_page_view: false });
+
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(GA_OR_GTM_ID)}`;
+    document.head.appendChild(script);
+  }
 }
 
 export function initPostHog() {
@@ -58,11 +61,20 @@ export function useAnalytics() {
   }, []);
 
   useEffect(() => {
-    if (initialized) {
+    if (initialized && typeof window !== 'undefined') {
       if (posthogInitialized) {
         posthog.capture('$pageview', { path: location });
       }
-      if (typeof window !== 'undefined' && window.gtag && GA_MEASUREMENT_ID && GA_MEASUREMENT_ID !== 'G-CYBEROPT01') {
+      // Push standard SPA navigation event for GTM (GTM-P4BCQLPK)
+      window.dataLayer = window.dataLayer || [];
+      window.dataLayer.push({
+        event: 'page_view',
+        page_path: location,
+        page_location: window.location.href,
+        page_title: document.title,
+      });
+      // Also notify gtag if a GA4 G- measurement ID is set
+      if (window.gtag && GA_OR_GTM_ID.startsWith('G-')) {
         window.gtag('event', 'page_view', {
           page_path: location,
           page_location: window.location.href,
@@ -76,8 +88,12 @@ export function useAnalytics() {
     if (posthogInitialized) {
       posthog.capture(eventName, properties);
     }
-    if (typeof window !== 'undefined' && window.gtag) {
-      window.gtag('event', eventName, properties || {});
+    if (typeof window !== 'undefined') {
+      window.dataLayer = window.dataLayer || [];
+      window.dataLayer.push({ event: eventName, ...(properties || {}) });
+      if (window.gtag && GA_OR_GTM_ID.startsWith('G-')) {
+        window.gtag('event', eventName, properties || {});
+      }
     }
   };
 
@@ -85,11 +101,15 @@ export function useAnalytics() {
     if (posthogInitialized) {
       posthog.identify(userId, properties);
     }
-    if (typeof window !== 'undefined' && window.gtag) {
-      window.gtag('set', 'user_properties', {
-        user_id: userId,
-        ...(properties || {}),
-      });
+    if (typeof window !== 'undefined') {
+      window.dataLayer = window.dataLayer || [];
+      window.dataLayer.push({ event: 'identify_user', user_id: userId, ...(properties || {}) });
+      if (window.gtag && GA_OR_GTM_ID.startsWith('G-')) {
+        window.gtag('set', 'user_properties', {
+          user_id: userId,
+          ...(properties || {}),
+        });
+      }
     }
   };
 
