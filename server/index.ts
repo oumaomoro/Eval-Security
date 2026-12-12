@@ -68,8 +68,8 @@ app.use(helmet({
  contentSecurityPolicy: {
  directives: {
  ...helmet.contentSecurityPolicy.getDefaultDirectives(),
- "script-src": ["'self'", "'unsafe-inline'", "'unsafe-eval'", "*.supabase.co", "*.google.com"],
- "connect-src": ["'self'", "*.supabase.co", "*.google.com", "http://localhost:*", "ws://localhost:*"],
+ "script-src": ["'self'", "'unsafe-inline'", "'unsafe-eval'", "*.supabase.co", "*.google.com", "https://www.googletagmanager.com", "https://www.google-analytics.com"],
+ "connect-src": ["'self'", "*.supabase.co", "*.google.com", "https://www.googletagmanager.com", "https://*.google-analytics.com", "https://analytics.google.com", "http://localhost:*", "ws://localhost:*"],
  "img-src": ["'self'", "data:", "*.supabase.co", "https://*.replit.dev"],
  "frame-ancestors": ["'self'", "https://*.replit.dev", "https://*.replit.com"],
  },

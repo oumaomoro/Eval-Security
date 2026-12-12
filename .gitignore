@@ -17,6 +17,7 @@ uploads/
 !.env.example
 tmp_*
 *.txt
+!client/public/robots.txt
 *.log
 *.zip
 
